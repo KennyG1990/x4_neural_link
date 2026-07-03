@@ -155,6 +155,50 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/ops/advance":
             self._send_json(200, self.router.ops_advance(query.get("save_id", [""])[0]))
             return
+        if parsed.path == "/api/ops/contractor_claims":
+            # N1 — manual trigger ONLY (dark until N2 real execution; never on the heartbeat)
+            self._send_json(200, self.router.contractor_claims_llm(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/ops/contractor_claims_selftest":
+            self._send_json(200, self.router.contractor_claims_selftest())
+            return
+        if parsed.path == "/api/ops/llm_spend":
+            # #129: governor status + persistent per-day×source call ledger
+            self._send_json(200, self.router.llm_spend())
+            return
+        if parsed.path == "/api/economy/freshness":
+            self._send_json(200, self.router.economy_freshness(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/economy/stations_list":
+            self._send_json(200, self.router.stations_list(query.get("save_id", [""])[0],
+                                                           query.get("type", [""])[0]))
+            return
+        if parsed.path == "/api/force_requests":
+            self._send_json(200, self.router.force_requests_list(query.get("save_id", [""])[0],
+                                                                 query.get("status", ["open"])[0]))
+            return
+        if parsed.path == "/api/ops/narrator_coverage_selftest":
+            self._send_json(200, self.router.narrator_coverage_selftest())
+            return
+        if parsed.path == "/api/catdat/extract":
+            self._send_json(200, self.router.catdat_extract(query.get("rel", [""])[0]))
+            return
+        if parsed.path == "/api/contractor_ops":
+            self._send_json(200, self.router.contractor_ops(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/build_orders":
+            self._send_json(200, self.router.build_orders_list(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/ops/build_decisions":
+            # W1 (#140) — manual trigger ONLY (dark until W2 placement; never on the heartbeat)
+            self._send_json(200, self.router.build_decisions_llm(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/ops/build_orders_selftest":
+            self._send_json(200, self.router.build_orders_selftest())
+            return
+        if parsed.path == "/api/ops/economy_freshness_selftest":
+            self._send_json(200, self.router.economy_freshness_selftest())
+            return
         if parsed.path == "/api/ops/debug_force_order":
             self._send_json(200, self.router.ops_debug_force_order(
                 query.get("save_id", [""])[0], query.get("faction", ["argon"])[0]))
@@ -329,11 +373,22 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
             self._send_json(200, self.router.opord_lease_selftest())
             return
         if parsed.path == "/api/leases":
-            self._send_json(200, self.router.leases_list(query.get("save_id", [""])[0]))
+            sid = query.get("save_id", [""])[0]
+            if not sid:
+                # #134 (AAR #125): WHERE save_id='' silently matches NOTHING and looks like "no data" —
+                # refuse loudly and point at the save list instead.
+                self._send_json(400, {"ok": False, "error": "save_id required",
+                                      "hint": "GET /api/memory/saves lists the known save ids"})
+                return
+            self._send_json(200, self.router.leases_list(sid))
             return
         if parsed.path == "/api/jobs":
-            self._send_json(200, self.router.jobs_list(
-                query.get("save_id", [""])[0], query.get("status", [""])[0]))
+            sid = query.get("save_id", [""])[0]
+            if not sid:
+                self._send_json(400, {"ok": False, "error": "save_id required",
+                                      "hint": "GET /api/memory/saves lists the known save ids"})
+                return
+            self._send_json(200, self.router.jobs_list(sid, query.get("status", [""])[0]))
             return
         if parsed.path == "/v1/npc_identity_probe/blackboard/latest":
             self._send_json(200, self.router.blackboard_probe_latest(query.get("save_id", [""])[0]))
@@ -741,6 +796,7 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
             "/v1/memory/promote_selftest": self.router.memory_promote_selftest,
             "/v1/memory/reap_selftests": self.router.memory_reap_selftests,
             "/v1/memory/promote_cadence_selftest": self.router.record_turn_promote_selftest,
+            "/v1/build/placed": self.router.build_placed,
             "/v1/llm/budget_status": self.router.llm_budget_status,
             "/v1/llm/budget_set": self.router.llm_budget_set,
             "/v1/llm/budget_selftest": self.router.llm_budget_selftest,

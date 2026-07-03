@@ -53,6 +53,35 @@ the failing check name / first trace line, not just "unreachable") logged below 
 3. G5 load-time cleanup: cancel stale savegame offer instances (700 Cr / 7M Cr rows).
 
 ## Keystone (player-facing)
+- **N — NPC CONTRACTOR EXECUTION (spec'd 2026-07-02, Ken: "why are the NPCs not taking these missions? ...the
+  NPCs should actually execute the mission, not just pretend").** The market was DESIGNED claimant-agnostic
+  (claim_job takes any claimant; memory.py:4371 "NPC/faction claimants... read the full table via their own
+  decision drivers") but no NPC decision driver or execution exists — jobs sit until the player takes them or
+  escalation/battle-resolution clears them. Constitution: execution must be REAL, never prose. Slices:
+  - ~~N1 CLAIM DRIVER~~ ✅ 2026-07-02 → ROADMAP #128 (contractor_claims_selftest 8/8; DARK until N2 —
+    manual /api/ops/contractor_claims only, never the heartbeat, per constitution).
+  - N2 ◐ BRIDGE-VERIFIED 2026-07-02 → ROADMAP #131 (contractor_claims_selftest 11/11; rides the proven OPORD
+    actuation pipeline, zero new game-side code). IN-GAME PENDING: one manual /api/ops/contractor_claims on
+    the live save → SEE a claimant-faction ship leased+ordered (debuglog + dashboard lease + ship moves) →
+    Ken sets `contractor_claims_enabled: true` in config → flip ✅.
+  - ~~N3 COMPLETION→PAYMENT~~ ✅ 2026-07-02 → ROADMAP #133 (contractor_claims_selftest 15/15; the N chain is
+    bridge-complete: claim → execute → settle, awaiting the in-game dispatch gate).
+  - ~~N4 BOARD VISIBILITY~~ ◐ 2026-07-02 → ROADMAP #138 (contractor 17/17 + narrator 11/11; in-game article
+    sighting rides Ken's #131 dispatch check — the SAME trigger flips both).
+  - N4b ◐ 2026-07-02 → ROADMAP #145 (dashboard Contractor Operations panel + contractor_underway hull-named
+    narrator event ✅, 21/21 + browser-confirmed). REMAINING (Ken-experience half): IN-GAME logbook +
+    notification on contractor dispatch naming ship + sector — MD authoring (Withdraw/Offer file or
+    aic_main), rides the next MD unit + /refreshmd.
+  - N2 REAL EXECUTION (MD/aiscript): a claimed-by-NPC job tasks a REAL ship of the claimant faction —
+    find_ship + create_order per the DeadAir pattern (x4-reference-mods: create_order recipes), the same verb
+    gates as the player path (RML equivalents via aiscript orders). The ship visibly flies the mission.
+  - N3 COMPLETION SENSING: same observed-evidence bar as the player path (kill events / arrival / window
+    survival → hostile_events/logbook) → complete_job(claimant=faction) → reward moves ISSUER treasury →
+    CLAIMANT treasury (the economy loop Ken's force-economics doctrine needs). Failure/ship-loss → job reopens
+    + hostile_event.
+  - N4 PLAYER-VISIBLE: board shows "claimed by <faction>" (offer withdrawn, logbook/news line); the player can
+    watch the contractor work. IN-GAME GATE applies to every slice.
+  Dependencies: rides W's galaxy topology for reachability; N1 is buildable now (bridge-only).
 - **R — MISSION CAPABILITY REQUIREMENTS (THE SUBSTANTIATION SET — Ken 2026-07-02): wiki
   [[opord-mission-requirements]] is the authoritative scoreboard.** R1-R11 Tier-1 missions must each be flyable
   AND payable in-game (the #97 standard) for the OPORD gameplay to count as delivered. R1 escort ✅ paid ·
@@ -84,8 +113,8 @@ the failing check name / first trace line, not just "unreachable") logged below 
     ~~risk consequence watch~~ ✅ #109 (sweep_risk_watches 4/4 — realized gambles attributed to the op ledger).
     ~~seek_ceasefire~~ ✅ 2026-07-02 → ROADMAP #124 (broke+war-eligible → political option; route_decision
     12/12; in-game observation of a live broke faction choosing politics = ◐ rides the decision cadence).
-    REMAINDER: threat-scaled treasury fraction · in-game observation of a real accept_risk convoy loss feeding
-    back. ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (Ken doctrine 2026-07-02: "they should be using
+    ~~threat-scaled treasury fraction~~ ✅ 2026-07-02 → ROADMAP #126 (pricing 11/11).
+    REMAINDER: in-game observation of a real accept_risk convoy loss feeding back (cadence-gated ◐). ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (Ken doctrine 2026-07-02: "they should be using
     politics to avoid war while they build their economy, not giving all their money to contractors... they
     literally have hundreds of ships"): BEFORE commissioning a contract, Player2's decision must weigh the
     LEGAL OPTIONS with real costs attached: (a) TASK OWN FLEET — fleet_strength shows availability (antigone:
@@ -117,6 +146,20 @@ the failing check name / first trace line, not just "unreachable") logged below 
   losses → Player2 build decision → build_orders at REAL shipyards → ware bills → market supply jobs → observed
   deliveries → real hulls → fleet_strength → OPORD force. Order: W2 RESEARCH (build-placement recipe, BLOCKS all)
   → W1 ledger → W3 market wiring → W4 completion → W5 dashboard panel.
+  - W2 research note ✅ (in spec, 2026-07-01): no MD API for literal shipyard queues — v1 placement = DeadAir
+    JOB-QUOTA raise; hull completion = OBSERVED fleet-count delta.
+  - ~~W1~~ ✅ 2026-07-02 → ROADMAP #140 (build_orders_selftest 6/6; DARK until W2 placement — manual
+    /api/ops/build_decisions only).
+  - ~~W2 IMPLEMENTATION~~ ◐ 2026-07-02 → ROADMAP #148 (build 10/10, Forge structural 0; IN-GAME PENDING:
+    jobs.xml loads at GAME LAUNCH — Ken's next full X4 restart arms it; then a manual
+    /api/ops/build_decisions on the live save should produce the `AIC W2 build_place ... found=N` debuglog
+    line = execution gate).
+  - ~~W3~~ ✅ 2026-07-02 → ROADMAP #151 (build 12/12; supply demand from real yard needs, dual-surface).
+  - W4 `spec'd — next W slice`: observed fleet-census delta (upsert_fleet_strength fight-count RISE for a
+    faction with a placed order) completes the build_order — reserve converts to spend
+    (record_budget_spend), open force_requests for that role/size satisfied, narrator launch article
+    ("<faction> launches replacement <class> at <yard>"). Oracle: census rise → order completed + money
+    converted + request closed; no placed order → no effect.
 - ~~G4a escort binding~~ ◐ SHIPPED 2026-07-02 → ROADMAP #93 (real freighter + objective.escort guidance +
   proximity-gated RML_Escort to the AO + loss→hostile_event; objective.custom null-string killed). In-game
   verify: accept an escort contract post-reload.
@@ -139,10 +182,12 @@ the failing check name / first trace line, not just "unreachable") logged below 
     delta) · task_verb + deliver-amount as first-class job columns (one schema touch, with the A4 slice-2
     tail: Player2 picks the verb from legal_verbs at routing).
   - G5 `◐` — DONE 2026-07-02: escalation repricing (ROADMAP #90, withdraw+re-offer, unit-proven) · NPC-claim
-    withdrawal (covered by the gone→withdraw path, #90) · abort/release lifecycle (#84/#85/#89). REMAINING:
-    Cleanup_on_load reconcile-not-cancel (board churn per reload — #84 AAR pick), expiry-vs-job-row policy,
-    desc money formatting (cosmetic), residue purge (LGV-705 orphan lease · stance_probe_* saves ·
-    freq_b8eee7a420 — needs a safe admin route; never raw-write the live DB)
+    withdrawal (covered by the gone→withdraw path, #90) · abort/release lifecycle (#84/#85/#89) ·
+    **GHOST-OFFER residue root-caused + Orphan_check self-validation cue (ROADMAP #127, ◐ — Forge-clean,
+    in-game convergence pending Ken's /refreshmd + quicksave→quickload; kills the /refreshmd-wipes-registry ×
+    /reloadui-wipes-tracker duplicate generations)**. REMAINING: verify board==poll-set in-game (flips #127 ✅),
+    expiry-vs-job-row policy, desc money formatting (cosmetic), residue purge of non-job rows (LGV-705 orphan
+    lease · stance_probe_* saves · freq_b8eee7a420 — needs a safe admin route; never raw-write the live DB)
   - G6 `spec'd` blocked(G4,G5) — E2E in-game gate: see offer → accept → complete → PAID (screenshots; player
     credits up + faction budget_spent up + ledger row) → #75 ✅
 
@@ -150,12 +195,23 @@ the failing check name / first trace line, not just "unreachable") logged below 
 - ~~G3c~~ ✅ 2026-07-01 → ROADMAP #78 (doctrinal SMESC subparagraphs — Enemy/Friendly/Constraints, doubled
   mission, concept of ops from the real #65 opord_json, repair/salvage, Command a./Signal b. — all from live
   data; in-game render rides next reload). Deferred nicety: warning-order → offer teaser (WNGO already exists).
-- E `spec'd` — Economy Truth freshness panel (dashboard): last sync ts, station/offer/module counts, staleness
-  warnings (Economy Update spec §7)
+- ~~E~~ ✅ 2026-07-02 → ROADMAP #139 (freshness selftest 5/5 · live route · browser-rendered panel confirmed).
 - ~~D~~ ✅ 2026-07-02 → ROADMAP #103 (all temp diags + navtest + test_frago stripped; lifecycle evidence
   lines + LUAV marker deliberately kept)
 - CI-gate hardening `spec'd` — consider full-suite nightly vs fast-subset per reload (watch reload latency);
   gate activates when Ken restarts the watcher window
+
+## L — LLM spend (post-incident follow-ups; governor SHIPPED ✅ 2026-07-02 → ROADMAP #129, selftest 8/8)
+- ~~class-aware gate (chat priority · color allowance · test lock)~~ ✅ 2026-07-02 → ROADMAP #130
+  (budget_selftest 13/13; NEW SOURCES RULE: any new npc_complete call site must add its source_mod to the
+  gate's class sets in player2_client — grep _LLM_COLOR_SOURCES).
+- `spec'd` deeper demand-side: daemon cadence audit (fewer color calls WANTED — Bannerlord's 8-call bar).
+
+- ~~ESCORT PACING~~ ✅ RESEARCH CLOSED 2026-07-02 → ROADMAP #149 (vanilla parity proven from extracted
+  rml_escort.xml — same library, same orders; not a defect). Optional polish `spec'd`: escort bind-preference
+  for M-class traders over L (faster convoys) when the assessment offers both.
+- NARRATOR-COVERAGE GATE `spec'd` (AAR #148, mechanical fix for a twice-recurred coupling): selftest check
+  asserting every add_world_event kind emitted at importance≥3 appears in narrator _WORTHY_TYPES.
 
 ## Small / cleanup
 - `spec'd` (AAR #125): /api routes requiring save_id should 400 on empty instead of silently matching nothing

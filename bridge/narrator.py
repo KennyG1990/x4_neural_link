@@ -24,7 +24,20 @@ _WORTHY_TYPES = {"battle", "war", "conflict", "diplomatic", "sector_change", "ec
                  # OPORD milestones (spec OPORD_Update §Narrator): operations become one-article history arcs.
                  "warning_order_created", "opord_issued", "operation_started", "major_contact",
                  "objective_secured", "frago_issued", "operation_completed", "operation_failed",
-                 "after_action_report"}
+                 "after_action_report",
+                 # N4 (#138): the contractor economy is HISTORY the player should read — factions taking,
+                 # completing, and fumbling each other's contracts (claim/dispatch/payment/failure).
+                 "contract_claimed", "contractor_dispatch", "contract_paid", "contract_failed",
+                 "contractor_underway",
+                 # W1/W2 (#148): the war industry is history too — decisions and keels laid.
+                 "build_decided", "build_placed",
+                 # #150 tripwire find: peace was emitted at importance>=3 but never registered — a war ENDING
+                 # is at least as historic as one starting.
+                 "peace"}
+
+# #150: kinds DELIBERATELY excluded from history — declared, not silent (the coverage gate accepts these).
+# reaction = L3 emotional-opinion rows; opinions are NPC voice, not world history (module docstring rule).
+_DELIBERATELY_UNWORTHY = {"reaction"}
 _SKIP_SOURCES = {"reaction"}          # the L3 emotional-reaction rows are opinions, not history
 _MIN_IMPORTANCE = 3                   # only meaningful events become articles
 # Thematic topic (Codex output has category:"Political" etc.) — distinct from the 'news' logbook tab.
@@ -35,7 +48,12 @@ _TOPIC_MAP = {"battle": "Military", "war": "Military", "conflict": "Military", "
               "warning_order_created": "Military", "opord_issued": "Military", "operation_started": "Military",
               "major_contact": "Military", "objective_secured": "Military", "frago_issued": "Military",
               "operation_completed": "Military", "operation_failed": "Military",
-              "after_action_report": "Military"}
+              "after_action_report": "Military",
+              "contract_claimed": "Military", "contractor_dispatch": "Military",
+              "contract_paid": "Economic", "contract_failed": "Military",
+              "contractor_underway": "Military",
+              "build_decided": "Military", "build_placed": "Economic",
+              "peace": "Political"}
 
 
 def _parse_json_obj(raw: Any) -> dict:

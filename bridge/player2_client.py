@@ -31,7 +31,8 @@ class Player2Client:
     """Small stdlib-only Player2 client for Neural Link."""
 
     def __init__(self, base_url: str, game_client_id: str, timeout_seconds: int = 30, memory_store: Any = None,
-                 chat_concurrency: int = 3):
+                 chat_concurrency: int = 3, llm_calls_per_minute: int = 6, llm_calls_per_hour: int = 90,
+                 llm_session_budget: int = 0, llm_chat_reserve: int = 2, llm_color_calls_per_hour: int = 20):
         self.base_url = base_url.rstrip("/")
         self.game_client_id = game_client_id
         self.timeout_seconds = timeout_seconds
@@ -57,8 +58,27 @@ class Player2Client:
         # budget=0 → unlimited (opt-in cap, default); killed=True → all generation returns a graceful fallback.
         self._llm_lock = threading.Lock()
         self._llm_calls = 0
-        self._llm_budget = 0
+        self._llm_budget = max(0, int(llm_session_budget or 0))
         self._llm_killed = False
+        # #129 LLM SPEND GOVERNOR (Ken billing 2026-07-02: 3,375 calls / $256 / 5.1M tokens vs Bannerlord's
+        # 8-call capture test). A7 shipped unloaded — unlimited by default and the counter died on every
+        # watcher reload. Now: DEFAULT-ON sliding-window rate limits (per-minute + per-hour) and a PERSISTENT
+        # per-day×source ledger written at the gate (memory store), so spend is visible across restarts.
+        # Every caller already degrades gracefully on a block (decide()→defer, news/comms→deterministic
+        # fallback, chat→polite error) — the gate can say no without breaking anything.
+        self._llm_rate_min = max(0, int(llm_calls_per_minute or 0))
+        self._llm_rate_hour = max(0, int(llm_calls_per_hour or 0))
+        # #130 class-aware gate: entries are (timestamp, class). CHAT-PRIORITY — background classes may not
+        # take the last `llm_chat_reserve` slots of the minute window, so the player's live conversation is
+        # never bounced by the daemon. COLOR (news/comms/reactions — world flavor with deterministic
+        # fallbacks) draws from its own smaller hourly allowance: prose≠state now applies to SPEND too.
+        # TEST sources are blocked outright unless the allow_test override is set (a stress tool burned real
+        # calls in the #129 incident pool).
+        self._llm_times: list = []
+        self._llm_blocked = 0
+        self._llm_chat_reserve = max(0, int(llm_chat_reserve or 0))
+        self._llm_color_hour = max(0, int(llm_color_calls_per_hour or 0))
+        self._llm_allow_test = False
         # NPC API state: a cache of spawned NPCs keyed by persona, plus a resolved
         # default voice id. The NPC API (/v1/npc/...) is the supported path for game
         # characters and, unlike raw /v1/chat/completions, returns clean message +
@@ -340,23 +360,81 @@ class Player2Client:
             "reason": summary or "no classification rule matched",
         }
 
-    def _llm_gate(self) -> "str | None":
-        """A7: return a block-reason if generation must be refused (kill switch on, or call budget exhausted),
-        else None — and count the call when allowed. Thread-safe. The ONE chokepoint for both complete paths."""
+    # #130: grounded from the live source_mod values (router grep 2026-07-02) — keep in sync when adding sites.
+    _LLM_COLOR_SOURCES = frozenset({"event_queue", "faction_reaction", "galaxy_news", "player_comms"})
+    _LLM_TEST_SOURCES = frozenset({"p2_pipeline_stress", "grounded_demo", "ai_influence_test"})
+
+    def _llm_class(self, source: str) -> str:
+        if source in self._LLM_TEST_SOURCES:
+            return "test"
+        if source in self._LLM_COLOR_SOURCES:
+            return "color"
+        if source.startswith(("decider:", "propose:")) or source == "influence_decider":
+            return "decision"
+        return "chat"
+
+    def _llm_gate(self, source: str = "") -> "str | None":
+        """A7+#129+#130: return a block-reason if generation must be refused (kill switch, session budget,
+        rate windows, class rules), else None — counting the allowed call in the session counter AND the
+        persistent per-day×source ledger. Thread-safe. The ONE chokepoint for both complete paths — every
+        Player2 token the mod ever spends passes this line. Class rules: chat keeps a reserved slice of the
+        minute window; color has its own hourly allowance; test sources need the explicit override."""
+        cls = self._llm_class(str(source or ""))
         with self._llm_lock:
             if self._llm_killed:
+                self._llm_blocked += 1
                 return "AI Influence is paused (kill switch on) — no AI power is being used."
+            if cls == "test" and not self._llm_allow_test:
+                self._llm_blocked += 1
+                return "Test/stress tools are blocked from real AI calls — set allow_test via /v1/llm/budget_set."
             if self._llm_budget and self._llm_calls >= self._llm_budget:
+                self._llm_blocked += 1
                 return "AI power budget for this session is exhausted."
+            now = time.time()
+            self._llm_times = [(t, c) for (t, c) in self._llm_times if now - t < 3600.0]
+            minute_used = sum(1 for (t, _c) in self._llm_times if now - t < 60.0)
+            if self._llm_rate_min:
+                if cls != "chat" and minute_used >= max(0, self._llm_rate_min - self._llm_chat_reserve):
+                    self._llm_blocked += 1
+                    return "AI call rate limit (background lane; slots reserved for player chat) — deferred."
+                if minute_used >= self._llm_rate_min:
+                    self._llm_blocked += 1
+                    return "AI call rate limit reached (per-minute window) — action deferred."
+            if self._llm_rate_hour and len(self._llm_times) >= self._llm_rate_hour:
+                self._llm_blocked += 1
+                return "AI call budget for this hour is exhausted — action deferred."
+            if cls == "color" and self._llm_color_hour and \
+                    sum(1 for (_t, c) in self._llm_times if c == "color") >= self._llm_color_hour:
+                self._llm_blocked += 1
+                return "World-color AI allowance for this hour is spent — using deterministic prose."
             self._llm_calls += 1
-            return None
+            self._llm_times.append((now, cls))
+        try:  # persistent ledger — never let bookkeeping break the call
+            if self.memory is not None:
+                self.memory.record_llm_call(source or "unknown")
+        except Exception:
+            pass
+        return None
 
     def llm_status(self) -> dict[str, Any]:
         with self._llm_lock:
+            now = time.time()
+            hour = [(t, c) for (t, c) in self._llm_times if now - t < 3600.0]
+            by_class: dict[str, int] = {}
+            for _t, c in hour:
+                by_class[c] = by_class.get(c, 0) + 1
             return {"calls": self._llm_calls, "budget": self._llm_budget, "killed": self._llm_killed,
-                    "remaining": (max(0, self._llm_budget - self._llm_calls) if self._llm_budget else None)}
+                    "remaining": (max(0, self._llm_budget - self._llm_calls) if self._llm_budget else None),
+                    "blocked": self._llm_blocked, "allow_test": self._llm_allow_test,
+                    "rate_per_minute": self._llm_rate_min, "rate_per_hour": self._llm_rate_hour,
+                    "chat_reserve": self._llm_chat_reserve, "color_per_hour": self._llm_color_hour,
+                    "last_minute": sum(1 for (t, _c) in hour if now - t < 60.0),
+                    "last_hour": len(hour), "last_hour_by_class": by_class}
 
-    def set_llm_controls(self, budget: Any = None, killed: Any = None, reset: bool = False) -> dict[str, Any]:
+    def set_llm_controls(self, budget: Any = None, killed: Any = None, reset: bool = False,
+                         allow_test: Any = None, rate_per_minute: Any = None,
+                         rate_per_hour: Any = None, chat_reserve: Any = None,
+                         color_per_hour: Any = None) -> dict[str, Any]:
         with self._llm_lock:
             if reset:
                 self._llm_calls = 0
@@ -364,11 +442,24 @@ class Player2Client:
                 self._llm_budget = max(0, int(budget))
             if killed is not None:
                 self._llm_killed = bool(killed)
+            if allow_test is not None:
+                self._llm_allow_test = bool(allow_test)
+            # #142: rates were constructor-only — the live incident: a manual, human-initiated trigger could
+            # never win a slot from the daemon's full background lane, and nothing could be tuned without a
+            # restart. All four windows now runtime-adjustable through the same audited control door.
+            if rate_per_minute is not None:
+                self._llm_rate_min = max(0, int(rate_per_minute))
+            if rate_per_hour is not None:
+                self._llm_rate_hour = max(0, int(rate_per_hour))
+            if chat_reserve is not None:
+                self._llm_chat_reserve = max(0, int(chat_reserve))
+            if color_per_hour is not None:
+                self._llm_color_hour = max(0, int(color_per_hour))
         return self.llm_status()
 
     def complete(self, request: NeuralRequest) -> NeuralResponse:
         start = time.time()
-        _blocked = self._llm_gate()
+        _blocked = self._llm_gate(str(request.source_mod or ""))
         if _blocked:
             return NeuralResponse.safe_error(request, _blocked, latency_ms=0)
         # Player2's default chat model (GLM-4.7-Flash) is a reasoning model: it spends
@@ -828,7 +919,7 @@ class Player2Client:
 
     def npc_complete(self, request: NeuralRequest) -> NeuralResponse:
         start = time.time()
-        _blocked = self._llm_gate()
+        _blocked = self._llm_gate(str(request.source_mod or ""))
         if _blocked:
             return NeuralResponse.safe_error(request, _blocked, latency_ms=0)
         game_id = str(request.target.get("game_id") or request.metadata.get("game_id") or "x4_neural_link")

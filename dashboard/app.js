@@ -666,6 +666,54 @@ function renderBudgets(resp, saveId) {
   `).join("") || `<tr><td colspan="5" class="dim">No economy-bearing factions for ${esc(saveId)} yet.</td></tr>`;
 }
 
+function renderContractors(resp, saveId) {
+  const t = document.getElementById("contractorTitle");
+  if (t) t.textContent = "Contractor Operations — who is doing what — " + saveId;
+  const body = document.getElementById("contractorBody");
+  if (!body) return;
+  const rows = (resp && resp.contractors) || [];
+  const money = (v) => (v == null) ? "" : Math.round(Number(v)).toLocaleString();
+  body.innerHTML = rows.map((r) => `
+    <tr>
+      ${td(r.claimant, "mono")}
+      ${td(r.ship, r.ship === "(awaiting lease)" ? "dim" : "ok")}
+      ${td((r.verb || r.contract || "") + "")}
+      ${td(r.issuer, "mono")}
+      ${td(r.sector || "—")}
+      ${td(money(r.reward))}
+      <td><span class="chip ${r.lease_status === "issued" ? "ok" : (r.lease_status === "pending" ? "" : "warn")}">${esc(r.lease_status || "")}</span></td>
+    </tr>
+  `).join("") || `<tr><td colspan="7" class="dim">No NPC contractors working in ${esc(saveId)} right now.</td></tr>`;
+}
+
+function renderFreshness(resp, saveId) {
+  const t = document.getElementById("freshTitle");
+  if (t) t.textContent = "Economy Truth — data freshness — " + saveId;
+  const body = document.getElementById("freshBody");
+  const chips = document.getElementById("freshSave");
+  if (!body) return;
+  const rows = (resp && resp.factions) || [];
+  const ageTxt = (s) => (s == null) ? "—" : (s < 90 ? Math.round(s) + "s" : (s < 5400 ? Math.round(s / 60) + "m" : Math.round(s / 3600) + "h"));
+  const ageCls = (s) => (s == null) ? "dim" : (s > (resp.stale_after_s || 900) ? "warn" : "ok");
+  if (chips) {
+    const sv = (resp && resp.save) || {};
+    chips.innerHTML = `<span class="chip ${ageCls(sv.world_event_age_s)}">last world event: ${ageTxt(sv.world_event_age_s)}</span>
+      <span class="chip ${ageCls(sv.hostile_event_age_s)}">last hostile event: ${ageTxt(sv.hostile_event_age_s)}</span>`;
+  }
+  body.innerHTML = rows.map((f) => `
+    <tr>
+      ${td(f.faction_id, "mono")}
+      ${td(f.stations)}
+      ${td(ageTxt(f.station_age_s), ageCls(f.station_age_s))}
+      ${td(ageTxt(f.economy_age_s), ageCls(f.economy_age_s))}
+      ${td(ageTxt(f.fleet_age_s), ageCls(f.fleet_age_s))}
+      ${td(f.ships)}
+      ${td(f.open_contracts)}
+      <td>${f.stale ? '<span class="chip bad">STALE</span>' : '<span class="chip ok">fresh</span>'}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="8" class="dim">No grounded economy data for ${esc(saveId)} yet.</td></tr>`;
+}
+
 function renderLlmBudget(resp) {
   const el = document.getElementById("llmBudgetBody");
   if (!el) return;
@@ -686,7 +734,7 @@ async function refresh() {
   const u = (p) => getJson(p + (p.includes("?") ? "&" : "?") + "save_id=" + encodeURIComponent(uSave));
   const [health, telemetry, memNpcs, memMetrics, evtState, saves, factions, rels,
          strategic, incidents, economy, conflicts, sectors, fleets, agreements, worldEvents, conversations, influenceLog, p2status,
-         social, rumors, playerRole, budgets, llmBudget, ops, opsHealth] = await Promise.all([
+         social, rumors, playerRole, budgets, llmBudget, ops, opsHealth, freshness, contractors] = await Promise.all([
     getJson("/health"),
     getJson("/api/telemetry?limit=100"),
     getJson("/api/memory/npcs").catch(() => ({ npcs: [] })),
@@ -713,6 +761,8 @@ async function refresh() {
     post("/v1/llm/budget_status").catch(() => ({ ok: false })),
     u("/api/ops").catch(() => ({ operations: [] })),
     u("/api/ops/health").catch(() => ({ unhealthy: [] })),
+    u("/api/economy/freshness").catch(() => ({ factions: [] })),  // E (#139)
+    u("/api/contractor_ops").catch(() => ({ contractors: [] })),  // N4b (#145)
   ]);
   renderSaves(saves);
   renderMemory(memNpcs, memMetrics);
@@ -733,6 +783,8 @@ async function refresh() {
   renderRumors(rumors, uSave);
   renderPlayerRole(playerRole, uSave);
   renderBudgets(budgets, uSave);
+  renderFreshness(freshness, uSave);
+  renderContractors(contractors, uSave);
   renderLlmBudget(llmBudget);
   if (!p2Poll && p2status && (p2status.ok !== undefined)) renderP2(p2status);
   if (selectedNpcKey) showNpc(selectedNpcKey).catch(() => {});

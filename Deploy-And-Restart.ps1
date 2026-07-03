@@ -70,13 +70,27 @@ function Invoke-Reload([string]$why) {
       # Fast deterministic suites only (no LLM, temp stores). Result also appended to runtime\logs\ci_gate.log so
       # agents can verify the gate without the transcript.
       $gate = @("actions_selftest", "relation_move_validator_selftest", "decision_record_selftest",
-                "job_escalation_selftest", "route_decision_selftest")
+                "job_escalation_selftest", "route_decision_selftest", "contractor_claims_selftest",
+                "narrator_coverage_selftest")
       $fails = @()
       foreach ($g in $gate) {
         try {
           $r = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/ops/$g" -TimeoutSec 25
-          if (-not $r.ok) { $fails += ("{0} ({1}/{2})" -f $g, $r.passed, $r.total) }
-        } catch { $fails += "$g (unreachable)" }
+          if (-not $r.ok) {
+            # #134 (AAR #123): a RED line must be ACTIONABLE — name the failing checks, not just counts.
+            $bad = ""
+            try { $bad = (($r.checks | Where-Object { -not $_.ok } | ForEach-Object { $_.name }) -join ",") } catch {}
+            $fails += ("{0} ({1}/{2}{3})" -f $g, $r.passed, $r.total, $(if ($bad) { ": $bad" } else { "" }))
+          }
+        } catch {
+          # Invoke-RestMethod throws on 500 too — surface the server's trace tail instead of bare "unreachable"
+          $detail = ""
+          try { $detail = (($_.ErrorDetails.Message | ConvertFrom-Json).trace | Select-Object -Last 1) } catch {}
+          if (-not $detail) { $detail = $_.Exception.Message }
+          $detail = ("$detail" -replace '\s+', ' ')
+          if ($detail.Length -gt 160) { $detail = $detail.Substring(0, 160) }
+          $fails += ("{0} (unreachable: {1})" -f $g, $detail)
+        }
       }
       $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
       $logDir = Join-Path $Root "runtime\logs"

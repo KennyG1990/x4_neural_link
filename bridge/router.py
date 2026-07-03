@@ -143,6 +143,13 @@ class NeuralRouter:
             memory_store=self.memory,
             # #68: bounded concurrency to the HOSTED Player2 model (validated ~3.6x throughput, 0 errors at 3).
             chat_concurrency=int(config.get("player2_chat_concurrency", 3)),
+            # #129 spend governor (default ON; 0 disables a window). Tune in config/*.json.
+            llm_calls_per_minute=int(config.get("llm_calls_per_minute", 6)),
+            llm_calls_per_hour=int(config.get("llm_calls_per_hour", 90)),
+            llm_session_budget=int(config.get("llm_session_budget", 0)),
+            # #130 class rules: chat keeps reserved minute-slots; world-color gets its own hourly allowance.
+            llm_chat_reserve=int(config.get("llm_chat_reserve", 2)),
+            llm_color_calls_per_hour=int(config.get("llm_color_calls_per_hour", 20)),
         )
         # SPEC 2b: Narrator layer — turns recorded world_events into grounded history articles (cause-gated).
         self._narrator = Narrator(self.memory)
@@ -1925,6 +1932,45 @@ class NeuralRouter:
             ids6 = [o["job_id"] for o in self.jobs_offers({"save_id": sid})["offers"]]
             chk("mirror_side_hidden_in_ao", j_mirror not in ids6, str(ids6))
             chk("other_ao_still_offered", j_elsewhere in ids6, str(ids6))
+            # G5 #135: cause died → listing dies. An OLD op-less open job expires on the pipeline tick; a
+            # YOUNG orphan and an old job with a LIVE op both survive.
+            import time as _t
+            j_orphan = store.create_or_update_job(sid, "teladi", "recon", target_sector="W",
+                                                  target_faction="argon", reward=10000)["id"]
+            j_young = store.create_or_update_job(sid, "teladi", "supply", target_sector="W",
+                                                 target_faction="argon", reward=10000)["id"]
+            lop = store.create_or_get_operation(sid, "teladi", "sector_pressure", "s:tel:sp:argon:W2",
+                                                status="active", target_faction="argon", target_sector="W2")["id"]
+            lt = store.attach_task(lop, "patrol_sector", status="planned", target_faction="argon",
+                                   target_sector="W2")
+            ltrow = next((t for t in store.operation_detail(lop)["tasks"] if t["id"] == lt), {})
+            store.route_task(store.get_operation(lop), ltrow, "hire:patrol")
+            ltrow = next((t for t in store.operation_detail(lop)["tasks"] if t["id"] == lt), {})
+            j_live = str(ltrow.get("job_id"))
+            _old = _t.time() - store.JOB_ORPHAN_TTL_S - 60
+            with store._connect() as _c:
+                _c.execute("UPDATE market_jobs SET updated_at=? WHERE id IN (?,?)", (_old, j_orphan, j_live))
+                _c.commit()
+            r_exp = store.expire_orphan_jobs(sid)
+            statuses = {x.get("id"): x.get("status") for x in store.list_jobs(sid)}
+            chk("orphan_expires_after_ttl", statuses.get(j_orphan) == "expired", str(r_exp))
+            chk("young_orphan_survives", statuses.get(j_young) == "open")
+            chk("live_op_job_never_expires", statuses.get(j_live) == "open")
+            # #136 prose≠state, sector edition: COA task dicts never carry the display fallback, and
+            # placeholder sectors that leaked pre-fix are scrubbed by the hygiene tick (empty re-resolves).
+            try:
+                from .memory import opord_generate_coas as _gen
+            except ImportError:
+                from memory import opord_generate_coas as _gen  # type: ignore
+            _coas = _gen({"operation_type": "sector_pressure", "faction_id": "argon",
+                          "target_faction": "xenon"})  # NO target_sector on purpose
+            chk("coa_tasks_carry_no_prose_sector",
+                all((t.get("sector") or "") != "the sector" for c in _coas for t in (c.get("tasks") or [])))
+            j_prose = store.create_or_update_job(sid, "teladi", "patrol", target_sector="the sector",
+                                                 target_faction="argon", reward=5000)["id"]
+            store.reconcile_job_verb_types(sid)
+            j_prose_row = next((x for x in store.list_jobs(sid) if x.get("id") == j_prose), {})
+            chk("prose_sector_scrubbed_by_hygiene_tick", (j_prose_row.get("target_sector") or "") == "")
         finally:
             self.memory = orig_m
             shutil.rmtree(d, ignore_errors=True)
@@ -2110,14 +2156,22 @@ class NeuralRouter:
             chk("capped_by_available", store.price_job(sid, "argon", "escort", urgency=5) <= 42000, "")
             store.budget_capacity = lambda _s, _f: 0.0
             chk("broke_posts_unpriced", store.price_job(sid, "argon", "escort", urgency=5) == 0, "")
-            # A6 slice (Ken: "these factions are broke and they're issuing 250k"): one contract never commits
-            # more than POLICY_MAX_TREASURY_FRACTION of available — 2.1M available → ≤105k, however hot the war.
-            store.budget_capacity = lambda _s, _f: 2_100_000.0
-            p_ceiling = store.price_job(sid, "argon", "escort", urgency=5, target_faction="xenon")
-            chk("treasury_fraction_ceiling", 0 < p_ceiling <= int(2_100_000 * store.POLICY_MAX_TREASURY_FRACTION),
-                f"{p_ceiling} vs ceiling {int(2_100_000 * store.POLICY_MAX_TREASURY_FRACTION)}")
+            # A6 #126: the posting ceiling is THREAT-SCALED — a calm pair stays at the 5% floor
+            # (POLICY_MAX_TREASURY_FRACTION); an existential fight (urgency 5 / intensity 1) may commit up to
+            # the 10% escalation premium (POLICY_ESCALATION_FRACTION) immediately — ONE ceiling, no new constants.
+            store.budget_capacity = lambda _s, _f: 600_000.0
+            p_calm = store.price_job(sid, "argon", "escort", urgency=0, target_faction="teladi")
+            chk("treasury_fraction_floor_calm", 0 < p_calm <= int(600_000 * store.POLICY_MAX_TREASURY_FRACTION),
+                f"{p_calm} vs floor {int(600_000 * store.POLICY_MAX_TREASURY_FRACTION)}")
+            p_hot = store.price_job(sid, "argon", "escort", urgency=5, target_faction="xenon")
+            chk("threat_scales_treasury_fraction",
+                int(600_000 * store.POLICY_MAX_TREASURY_FRACTION) < p_hot
+                <= int(600_000 * store.POLICY_ESCALATION_FRACTION),
+                f"{p_hot} vs ({int(600_000 * store.POLICY_MAX_TREASURY_FRACTION)}, "
+                f"{int(600_000 * store.POLICY_ESCALATION_FRACTION)}]")
             # A6 escalation bound (Ken board audit 2026-07-02): the raise option vanishes once the escalated
             # price would exceed POLICY_ESCALATION_FRACTION of available — no compounding past the premium.
+            store.budget_capacity = lambda _s, _f: 2_100_000.0
             j_esc = {"reward": int(2_100_000 * store.POLICY_ESCALATION_FRACTION) + 50_000,
                      "issuing_faction": "argon"}
             opts_high, _rt = store.job_escalation_options(sid, j_esc)
@@ -2376,6 +2430,236 @@ class NeuralRouter:
         return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
                 "total": len(checks), "checks": checks}
 
+    def contractor_claims_llm(self, save_id: str = "", max_n: int = 4) -> dict[str, Any]:
+        """N1 decision driver — ⚠ DARK until N2 (deliberately NOT on advance_operations/heartbeat): a claim
+        without REAL execution locks a contract in pretend-land, violating the constitution. Manual route +
+        oracle only. Per faction with claimable open contracts (memory.contractor_candidates draws the legal
+        menu), Player2 claims ONE or passes; a claim goes through the SAME claim_job door as the player —
+        FCFS on the open row, so a player-claimed job is simply never on the menu. Defer-on-fail."""
+        cands = self.memory.contractor_candidates(save_id)
+        by_fac: dict[str, list] = {}
+        for c in cands:
+            by_fac.setdefault(c["faction_id"], []).append(c)
+        decided, claimed, deferred, out = 0, 0, 0, []
+        for fid, rows in by_fac.items():
+            if decided >= int(max_n):
+                break
+            fac = next((f for f in self.memory.list_factions(save_id) if f.get("faction_id") == fid), {}) or {}
+            shown = rows[:4]
+            options = [{"key": f"claim:{c['job'].get('id')}",
+                        "label": (f"Take the {c['job'].get('issuing_faction')} {c['verb']} contract in "
+                                  f"{c['job'].get('target_sector') or 'the AO'} "
+                                  f"({int(c['job'].get('reward') or 0):,} Cr; our {c['need']} ships: {c['capacity']})")}
+                       for c in shown]
+            options.append({"key": "pass", "label": "Take no contract right now"})
+            brief = (f"You are {fid}. Open contracts your forces could take (paid ONLY on verified completion):\n"
+                     + "\n".join(f"  - {c['job'].get('issuing_faction')} {c['verb']} in "
+                                 f"{c['job'].get('target_sector') or 'the AO'}: "
+                                 f"{int(c['job'].get('reward') or 0):,} Cr" for c in shown)
+                     + f"\nYour doctrine/mood: {fac.get('mood')}; goal: {fac.get('current_goal')}.\n"
+                     "Committing ships is real: they fly the mission and may be lost. Which, if any, do you take?")
+            d = self.decide(save_id, "contract_claiming", fid, f"{fid} command", brief, options)
+            decided += 1
+            if d.get("source") != "player2" or not d.get("choice"):
+                deferred += 1
+                continue
+            if d["choice"] == "pass":
+                out.append({"faction": fid, "decision": "pass"})
+                continue
+            jid = str(d["choice"]).split(":", 1)[1] if ":" in str(d["choice"]) else ""
+            res = self.memory.claim_job(save_id, jid, claimant=f"faction:{fid}")
+            if d.get("decision_id"):
+                self.memory.finalize_decision(d["decision_id"], validator_result=res,
+                                              final_status=("applied" if res.get("ok") else "rejected_by_validator"))
+            if res.get("ok"):
+                claimed += 1
+                jrow = next((x for x in self.memory.list_jobs(save_id) if str(x.get("id")) == jid), {})
+                # #143 (Ken's article screenshot): NO RAW IDS IN PROSE (SPEC 1l) — the narrator quoted
+                # "job_2f61..." into the news. Events describe the contract in WORLD terms; the id lives in
+                # the decision record / job row, never the summary.
+                _sect = jrow.get("target_sector") or ""
+                self.memory.add_world_event(save_id, "contract_claimed",
+                                            f"{fid} takes a {jrow.get('job_type') or ''} contract posted by "
+                                            f"{jrow.get('issuing_faction') or 'a faction'}"
+                                            f"{(' in ' + _sect) if _sect else ''} — forces committed; "
+                                            "payment on verified completion.",
+                                            primary_faction=fid,
+                                            secondary_faction=str(jrow.get("issuing_faction") or ""),
+                                            importance=3)  # N4: narrator-worthy
+                # N2: the claim immediately enters the PROVEN actuation pipeline — the claimed job's linked
+                # task flips to internal-fleet shape under the CLAIMANT's flag; the MD issuer does the rest.
+                disp = self.memory.assign_claimed_job_to_contractor(save_id, jrow, fid)
+                out.append({"faction": fid, "job_id": jid, "claimed": True,
+                            "dispatched": bool(disp.get("ok")), "task_id": disp.get("task_id")})
+            else:
+                out.append({"faction": fid, "job_id": jid, "claimed": False, "reason": res.get("status")})
+        return {"ok": True, "decided": decided, "claimed": claimed, "deferred": deferred, "results": out}
+
+    def contractor_claims_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Deterministic oracle for N1 (stub Player2 + temp store): the legal menu excludes issuer/criminal/
+        target/no-fleet factions; a Player2 claim rides the claimant-agnostic door with persisted attribution;
+        claimed jobs leave the menu; pass holds the market."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool) -> None:
+            checks.append({"name": n, "ok": bool(c)})
+
+        class _R:
+            def __init__(self, r: str) -> None:
+                self._r = {"status": "ok", "reply": r}
+
+            def to_dict(self) -> dict[str, Any]:
+                return self._r
+
+        class _P2Take1:
+            def npc_complete(self, _req: Any) -> Any:
+                return _R("1. We take the contract; ships move at once.")
+
+        class _P2Pass:
+            def npc_complete(self, _req: Any) -> Any:
+                return _R("2. We hold; our fleets are needed at home.")
+
+        d = tempfile.mkdtemp(prefix="nl_nclaim_")
+        orig_m, orig_p = self.memory, self.player2
+        try:
+            store = MemoryStore(f"{d}/n.sqlite3")
+            sid = "s"
+            for f in ("argon", "teladi", "paranid", "ministry", "xenon"):
+                store.upsert_faction(sid, f, name=f.title())
+            store.upsert_fleet_strength(sid, "teladi", total_ships=12, fight=10, trade=2)
+            store.upsert_fleet_strength(sid, "xenon", total_ships=50, fight=50)
+            # ministry: no fleet row at all → no capability, no bid
+            j1 = store.create_or_update_job(sid, "argon", "patrol", target_sector="X", target_faction="paranid",
+                                            reward=50000, evidence={"task_verb": "patrol"})
+            # #142: jobs must be OP-LINKED to be contractor-claimable (an op-less claim strands — live defect
+            # from the first dispatch night). j1 gets a synthetic task link; j0 (no link) must never appear.
+            j0 = store.create_or_update_job(sid, "argon", "recon", target_sector="Q", target_faction="paranid",
+                                            reward=9000, evidence={"task_verb": "recon"})
+            cands0 = store.contractor_candidates(sid)
+            chk("opless_job_never_claimable", all(c["job"].get("id") != j0.get("id") for c in cands0))
+            with store._connect() as _c:
+                _c.execute("UPDATE market_jobs SET operation_task_id='t_syn1' WHERE id=?", (j1.get("id"),))
+                _c.commit()
+            cands = store.contractor_candidates(sid)
+            bidders = {c["faction_id"] for c in cands}
+            chk("capable_neutral_is_candidate", "teladi" in bidders)
+            chk("issuer_never_bids_own_contract", "argon" not in bidders)
+            chk("criminals_never_bid", "xenon" not in bidders)
+            chk("target_never_bids", "paranid" not in bidders)
+            chk("no_fleet_no_bid", "ministry" not in bidders)
+            self.memory = store
+            self.player2 = _P2Take1()
+            r1 = self.contractor_claims_llm(sid)
+            jrow = next((x for x in store.list_jobs(sid) if x.get("id") == j1.get("id")), {})
+            ev = jrow.get("evidence_json") or {}
+            chk("player2_claim_rides_the_door", r1["claimed"] == 1 and jrow.get("status") == "claimed"
+                and ev.get("claimed_by") == "faction:teladi")
+            # #143: SPEC 1l — no raw ids in event prose (the narrator quotes summaries verbatim into news)
+            chk("no_raw_ids_in_claim_prose",
+                all("job_" not in str(e.get("summary") or "")
+                    for e in store.list_world_events(sid, limit=50)
+                    if e.get("event_type") in ("contract_claimed", "contractor_dispatch",
+                                               "contract_paid", "contract_failed")))
+            # FCFS: a claimed job (by ANYONE — same for the player) is no longer on any faction's menu.
+            chk("claimed_jobs_leave_the_menu",
+                all(c["job"].get("id") != j1.get("id") for c in store.contractor_candidates(sid)))
+            j2 = store.create_or_update_job(sid, "argon", "recon", target_sector="Y", target_faction="paranid",
+                                            reward=30000, evidence={"task_verb": "recon"})
+            self.player2 = _P2Pass()
+            self.contractor_claims_llm(sid)
+            j2row = next((x for x in store.list_jobs(sid) if x.get("id") == j2.get("id")), {})
+            chk("pass_holds_the_market", j2row.get("status") == "open")
+            # N2: an NPC claim on an OP-LINKED job enters the proven actuation pipeline under the CLAIMANT's
+            # flag; a PLAYER claim never does (the player flies it personally).
+            store.budget_capacity = lambda _s, _f: 1_000_000.0  # N3: real rewards so settlement moves money
+            nop = store.create_or_get_operation(sid, "argon", "sector_pressure", "s:argon:sp:paranid:Z",
+                                                status="active", target_faction="paranid", target_sector="Z")["id"]
+            nt = store.attach_task(nop, "engage_hostiles", status="planned", target_faction="paranid",
+                                   target_sector="Z")
+            ntrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == nt), {})
+            store.route_task(store.get_operation(nop), ntrow, "hire:patrol")
+            ntrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == nt), {})
+            njob = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(ntrow.get("job_id"))), {})
+            store.claim_job(sid, str(njob.get("id")), claimant="faction:teladi")
+            njob = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(njob.get("id"))), {})
+            disp = store.assign_claimed_job_to_contractor(sid, njob, "teladi")
+            ntrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == nt), {})
+            chk("n2_claim_flips_task_to_fleet", bool(disp.get("ok"))
+                and ntrow.get("assigned_actor_type") == "fleet" and ntrow.get("order_id") == "pending_ingame"
+                and ntrow.get("owning_faction") == "teladi")
+            pend = store.pending_orders(sid).get("pending") or []
+            prow = next((p for p in pend if p.get("task_id") == nt), {})
+            chk("n2_pending_orders_serves_claimant", prow.get("faction") == "teladi"
+                and bool(prow.get("contractor")))
+            # player claim: task actor stays NULL → never enters the fleet-order poll
+            pt = store.attach_task(nop, "patrol_sector", status="planned", target_faction="paranid",
+                                   target_sector="Z")
+            ptrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == pt), {})
+            store.route_task(store.get_operation(nop), ptrow, "hire:recon")
+            ptrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == pt), {})
+            store.claim_job(sid, str(ptrow.get("job_id")), claimant="player")
+            pend2 = store.pending_orders(sid).get("pending") or []
+            chk("n2_player_claim_never_dispatches", all(p.get("task_id") != pt for p in pend2))
+            # N3: the watchdog's terminal event SETTLES the contract — one movement, two ledgers, trust moves.
+            rew = int(njob.get("reward") or 0)
+            _lr = store.lease_asset(sid, nop, nt, "teladi", "ship_selftest_1", ship_name="T Marauder",
+                                    sector="Z")
+            # N4b (#145): issuing the order for a contractor task emits a hull-NAMED narrator event, and the
+            # contractor_ops surface joins claim → ship → status into one row.
+            store.mark_order_issued(sid, str(_lr.get("lease_id")), "protectposition")
+            chk("n4b_underway_event_names_the_hull",
+                any(e.get("event_type") == "contractor_underway" and "T Marauder" in str(e.get("summary"))
+                    for e in store.list_world_events(sid, limit=50)))
+            _om, self.memory = self.memory, store
+            _ops = self.contractor_ops(sid).get("contractors") or []
+            self.memory = _om
+            chk("n4b_ops_surface_joins_claim_to_ship",
+                any(r.get("ship") == "T Marauder" and r.get("claimant") == "teladi"
+                    and r.get("issuer") == "argon" for r in _ops))
+            store.record_order_event(sid, nt, "completed", {"proof": "selftest"})
+            njob3 = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(njob.get("id"))), {})
+            chk("n3_completion_settles_job", rew > 0 and njob3.get("status") == "completed")
+            chk("n3_issuer_debited_claimant_credited",
+                store.budget_spent(sid, "argon") >= rew and store.budget_spent(sid, "teladi") <= -rew)
+            _rel = (store.get_relationship(sid, "argon", "teladi")
+                    or store.get_relationship(sid, "teladi", "argon") or {})
+            chk("n3_trust_plus_on_honoured_contract", float(_rel.get("trust") or 0) >= 3)
+            # failure path: forces lost → the job re-lists and trust drops
+            ft = store.attach_task(nop, "engage_hostiles", status="planned", target_faction="paranid",
+                                   target_sector="Z")
+            ftrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == ft), {})
+            store.route_task(store.get_operation(nop), ftrow, "hire:patrol")
+            ftrow = next((t for t in store.operation_detail(nop)["tasks"] if t["id"] == ft), {})
+            fjob = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(ftrow.get("job_id"))), {})
+            store.claim_job(sid, str(fjob.get("id")), claimant="faction:teladi")
+            fjob = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(fjob.get("id"))), {})
+            store.assign_claimed_job_to_contractor(sid, fjob, "teladi")
+            store.lease_asset(sid, nop, ft, "teladi", "ship_selftest_2", ship_name="T Vulture")
+            store.record_order_event(sid, ft, "lost", {"proof": "selftest"})
+            fjob2 = next((x for x in store.list_jobs(sid) if str(x.get("id")) == str(fjob.get("id"))), {})
+            chk("n3_failure_relists_the_work", fjob2.get("status") == "open")
+            # N4 (#138): the contractor economy is player-visible HISTORY — events carry narrator-grade
+            # importance and the narrator's worthy-gate knows the kinds.
+            try:
+                from .narrator import _WORTHY_TYPES as _WT
+            except ImportError:
+                from narrator import _WORTHY_TYPES as _WT  # type: ignore
+            chk("n4_contract_kinds_are_narrator_worthy",
+                all(k in _WT for k in ("contract_claimed", "contractor_dispatch",
+                                       "contract_paid", "contract_failed")))
+            _evs = store.list_world_events(sid, limit=100) if hasattr(store, "list_world_events") else []
+            _kinds = {e.get("event_type"): int(e.get("importance") or 0) for e in _evs}
+            chk("n4_contract_events_carry_importance",
+                _kinds.get("contract_paid", 0) >= 3 and _kinds.get("contract_failed", 0) >= 3
+                and _kinds.get("contractor_dispatch", 0) >= 3)
+        finally:
+            self.memory, self.player2 = orig_m, orig_p
+            shutil.rmtree(d, ignore_errors=True)
+        return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
+                "total": len(checks), "checks": checks}
+
     def faction_action_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Deterministic oracle for D8 (stub Player2 + temp store): review_faction's strategic PICK routes through the
         unified decide() (Player2) — a usable pick yields a decision; an LLM error DEFERS (faction holds, no incident,
@@ -2460,6 +2744,11 @@ class NeuralRouter:
                 "scene": self.run_scheduled_scene(save_id),  # #63: one NPC>NPC scene per strategic tick
                 "job_escalation": self.escalate_stale_jobs_llm(save_id, max_n=2),  # FRAGO reward escalation
                 "contract_frago": self.push_contract_fragos(save_id),  # #27: FRAGOs reach ACTIVE contracts
+                # N2 (#131): NPC contractors on the cadence ONLY after Ken flips the flag post in-game proof
+                # of a real contractor dispatch (constitution: no claims without seen execution).
+                "contractor_claims": (self.contractor_claims_llm(save_id, max_n=2)
+                                      if bool(self.config.get("contractor_claims_enabled", False))
+                                      else {"ok": True, "skipped": "contractor_claims_enabled=false"}),
             }
         return {"ok": True, "fired": list(fired.keys()), "now": now, "detail": fired}
 
@@ -2639,27 +2928,379 @@ class NeuralRouter:
         return {"ok": True, **self.player2.llm_status()}
 
     def llm_budget_set(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """A7: set the call budget (0=unlimited), toggle the kill switch, and/or reset the counter."""
+        """A7+#130+#142: set the call budget (0=unlimited), kill switch, test-tool override, counter reset,
+        and the four rate windows (runtime-tunable — no restart needed)."""
         return {"ok": True, **self.player2.set_llm_controls(
-            budget=payload.get("budget"), killed=payload.get("killed"), reset=bool(payload.get("reset")))}
+            budget=payload.get("budget"), killed=payload.get("killed"), reset=bool(payload.get("reset")),
+            allow_test=payload.get("allow_test"), rate_per_minute=payload.get("rate_per_minute"),
+            rate_per_hour=payload.get("rate_per_hour"), chat_reserve=payload.get("chat_reserve"),
+            color_per_hour=payload.get("color_per_hour"))}
+
+    def contractor_ops(self, save_id: str = "") -> dict[str, Any]:
+        """N4b (#145): the 'who is doing what' surface — every NPC-claimed contract joined to its leased hull
+        and live status. One pane answers Ken's question: claimant, ship NAME (map-searchable), order, sector,
+        lease status."""
+        leases_by_task: dict = {}
+        for l in self.memory.list_leases(save_id):
+            t = str(l.get("task_id") or "")
+            if t and (t not in leases_by_task or (l.get("created_at") or 0) > (leases_by_task[t].get("created_at") or 0)):
+                leases_by_task[t] = l
+        rows = []
+        for j in self.memory.list_jobs(save_id, "claimed"):
+            cb = str(((j.get("evidence_json") or {}).get("claimed_by")) or "")
+            if not cb.startswith("faction:"):
+                continue
+            t = str(j.get("operation_task_id") or "")
+            lease = leases_by_task.get(t) or {}
+            rows.append({"job_id": j.get("id"), "contract": j.get("job_type"),
+                         "verb": (j.get("evidence_json") or {}).get("task_verb"),
+                         "issuer": j.get("issuing_faction"), "claimant": cb.split(":", 1)[1],
+                         "reward": j.get("reward"), "sector": j.get("target_sector") or lease.get("sector"),
+                         "ship": lease.get("ship_name") or "(awaiting lease)",
+                         "order": lease.get("order_kind"), "lease_status": lease.get("status") or "pending"})
+        return {"ok": True, "contractors": rows}
+
+    def build_decisions_llm(self, save_id: str = "", max_n: int = 3) -> dict[str, Any]:
+        """W1 (#140) decision driver — ⚠ DARK until W2 placement lands (`war_industry_enabled`, default
+        false; the N1 ship-dark pattern): a 'decided' order with no placement path would reserve budget
+        forever. Manual route + oracle only. Deterministic candidates (losses + open force_requests + REAL
+        shipyard) → the faction's Player2 decides build-or-defer → ledger row + biting reserve."""
+        cands = self.memory.build_order_candidates(save_id)
+        decided, built, deferred, out = 0, 0, 0, []
+        for c in cands:
+            if decided >= int(max_n):
+                break
+            fid = c["faction"]
+            fac = next((f for f in self.memory.list_factions(save_id) if f.get("faction_id") == fid), {}) or {}
+            options = [
+                {"key": "build", "label": (f"Order {c['count']}x {c['hull_class']} at "
+                                           f"{c['shipyard_name'] or 'our shipyard'} "
+                                           f"(reserve {c['budget_reserved']:,} Cr from treasury)")},
+                {"key": "defer", "label": "Defer construction — hold the treasury for now"},
+            ]
+            brief = (f"You are {fid}. Recent war losses: {c['recent_losses']:.0f} combat ships. Open force "
+                     f"requests demand {c['count']}x {c['hull_class']}. Your shipyard "
+                     f"{c['shipyard_name'] or ''} can build them; the reserve is real money "
+                     f"({c['budget_reserved']:,} Cr) held until hulls launch.\n"
+                     f"Your doctrine/mood: {fac.get('mood')}; goal: {fac.get('current_goal')}.\n"
+                     "Rebuild now, or hold?")
+            d = self.decide(save_id, "build_decision", fid, f"{fid} admiralty", brief, options)
+            decided += 1
+            if d.get("source") != "player2" or not d.get("choice"):
+                deferred += 1
+                continue
+            if d["choice"] == "build":
+                res = self.memory.create_build_order(save_id, c)
+                if d.get("decision_id"):
+                    self.memory.finalize_decision(d["decision_id"], validator_result=res,
+                                                  final_status=("applied" if res.get("ok") else "rejected_by_validator"))
+                built += 1
+                # W2 (#148): decided → PLACING, exactly once — a build_place action rides the drain to the
+                # game, which activates rebuild job slots and reports back (mark_build_placed).
+                _size = (c.get("hull_class") or "fight:m").split(":")[-1] or "m"
+                self._enqueue_drain(save_id, {"actions": [{"type": "build_place", "order_id": res.get("id"),
+                                                           "faction": fid, "size": _size,
+                                                           "count": int(c.get("count") or 1)}]})
+                with self.memory._lock, self.memory._connect() as _conn:
+                    _conn.execute("UPDATE build_orders SET status='placing', updated_at=? WHERE id=?",
+                                  (time.time(), res.get("id")))
+                    _conn.commit()
+                out.append({"faction": fid, "order_id": res.get("id"), "hull": c["hull_class"],
+                            "placing": True})
+            else:
+                out.append({"faction": fid, "decision": "defer"})
+        return {"ok": True, "decided": decided, "built": built, "deferred": deferred, "results": out}
+
+    def build_orders_list(self, save_id: str = "") -> dict[str, Any]:
+        return {"ok": True, "orders": self.memory.list_build_orders(save_id)}
+
+    def build_placed(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """W2 (#148): the game's placement report — Lua POSTs {save_id, order_id, found}."""
+        p = payload or {}
+        return self.memory.mark_build_placed(str(p.get("save_id") or ""), str(p.get("order_id") or ""),
+                                             int(p.get("found") or 0))
+
+    def build_orders_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Oracle for W1 (#140): detection gates (loss + yard + dedupe), Player2 build→ledger, the reserve
+        BITES budget_available, defer holds."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+        chk = lambda n, c: checks.append({"name": n, "ok": bool(c)})
+
+        class _R:
+            def __init__(self, r: str) -> None:
+                self._r = {"status": "ok", "reply": r}
+
+            def to_dict(self) -> dict[str, Any]:
+                return self._r
+
+        class _P2Build:
+            def npc_complete(self, _req: Any) -> Any:
+                return _R("1. Lay the keels; we rebuild.")
+
+        class _P2Defer:
+            def npc_complete(self, _req: Any) -> Any:
+                return _R("2. Hold the treasury.")
+
+        d = tempfile.mkdtemp(prefix="nl_build_")
+        orig_m, orig_p = self.memory, self.player2
+        try:
+            store = MemoryStore(f"{d}/w.sqlite3")
+            sid = "s"
+            for f in ("argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.title())
+            store.budget_capacity = lambda _s, _f: 2_000_000.0
+            store.upsert_economy_station(sid, {"station_id": "yard1", "faction_id": "argon",
+                                               "sector_id": "X", "station_name": "Argon Wharf",
+                                               "station_type": "wharf",
+                                               "needs": ["energycells", "hullparts"]})
+            store.record_loss(sid, "argon", 4.0, kind="combat")
+            store.record_loss(sid, "teladi", 4.0, kind="combat")  # teladi: losses but NO yard
+            with store._connect() as c:
+                c.execute("INSERT INTO opord_force_requests (request_id, save_id, operation_id, task_id, "
+                          "faction, sector, ship_role, ship_size, quantity, priority, reward_budget, req_key, "
+                          "status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          ("fr1", sid, "op1", "t1", "argon", "X", "fight", "m", 2, 3, 80000,
+                           "k1", "open", time.time()))
+                c.execute("INSERT INTO opord_force_requests (request_id, save_id, operation_id, task_id, "
+                          "faction, sector, ship_role, ship_size, quantity, priority, reward_budget, req_key, "
+                          "status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          ("fr2", sid, "op2", "t2", "teladi", "Y", "fight", "m", 1, 3, 50000,
+                           "k2", "open", time.time()))
+                c.commit()
+            cands = store.build_order_candidates(sid)
+            chk("loss_plus_demand_plus_yard_detects", any(c["faction"] == "argon" for c in cands))
+            chk("no_yard_no_candidate", not any(c["faction"] == "teladi" for c in cands))
+            before = store.budget_available(sid, "argon")
+            self.memory = store
+            self.player2 = _P2Build()
+            r1 = self.build_decisions_llm(sid)
+            orders = store.list_build_orders(sid)
+            chk("player2_build_creates_ledger", r1["built"] == 1 and len(orders) == 1
+                and orders[0].get("status") == "placing" and orders[0].get("hull_class") == "fight:m"
+                and orders[0].get("shipyard_station_id") == "yard1")
+            after = store.budget_available(sid, "argon")
+            chk("reserve_bites_budget", (before - after) >= int(orders[0].get("budget_reserved") or 0) > 0)
+            chk("dedupe_one_open_order", not any(c["faction"] == "argon"
+                                                 for c in store.build_order_candidates(sid)))
+            # W2 (#148): the decision rode the drain as a build_place action, and the game's report settles it.
+            _q = (self._drain.get(sid) or {}).get("actions") or []
+            chk("w2_build_place_action_on_drain",
+                any(a.get("type") == "build_place" and a.get("order_id") == orders[0].get("id")
+                    and a.get("size") == "m" for a in _q))
+            r_pl = store.mark_build_placed(sid, str(orders[0].get("id")), found=2)
+            o2 = store.list_build_orders(sid)[0]
+            chk("w2_report_marks_placed", r_pl.get("status") == "placed" and o2.get("status") == "placed"
+                and (o2.get("evidence_json") or {}).get("slots_activated") == 2)
+            chk("w2_placed_event_narrator_worthy",
+                any(e.get("event_type") == "build_placed" and int(e.get("importance") or 0) >= 3
+                    for e in store.list_world_events(sid, limit=30)))
+            # W3 (#151): a PLACED build posts supply contracts against the yard's REAL needs — deliver-verb,
+            # linked to the order, in the yard's sector; the demand flows to board + contractor market alike.
+            _sj = [x for x in store.list_jobs(sid, "open") if x.get("job_type") == "supply"
+                   and (x.get("evidence_json") or {}).get("build_order_id") == orders[0].get("id")]
+            chk("w3_supply_jobs_from_yard_needs",
+                sorted(j.get("ware") for j in _sj) == ["energycells", "hullparts"]
+                and all(j.get("target_sector") == "X"
+                        and (j.get("evidence_json") or {}).get("task_verb") == "deliver" for j in _sj))
+            _o_ev = (store.list_build_orders(sid)[0].get("evidence_json") or {})
+            chk("w3_order_links_its_supply_jobs", len(_o_ev.get("supply_job_ids") or []) == 2)
+            # failure path: a second order for another hull; the game finds no slot → reserve RELEASES
+            with store._connect() as c:
+                c.execute("INSERT INTO opord_force_requests (request_id, save_id, operation_id, task_id, "
+                          "faction, sector, ship_role, ship_size, quantity, priority, reward_budget, req_key, "
+                          "status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          ("fr4", sid, "op4", "t4", "argon", "X", "fight", "xl", 1, 3, 60000,
+                           "k4", "open", time.time()))
+                c.commit()
+            self.player2 = _P2Build()
+            self.build_decisions_llm(sid)
+            o3 = next((o for o in store.list_build_orders(sid) if o.get("hull_class") == "fight:xl"), {})
+            avail_before_fail = store.budget_available(sid, "argon")
+            store.mark_build_placed(sid, str(o3.get("id")), found=0)
+            o3b = next((o for o in store.list_build_orders(sid) if o.get("id") == o3.get("id")), {})
+            chk("w2_failure_releases_reserve", o3b.get("status") == "place_failed"
+                and store.budget_available(sid, "argon") >= avail_before_fail
+                + int(o3.get("budget_reserved") or 0) - 1)
+            # defer holds: fresh demand for a different hull class, Player2 holds → no new order
+            with store._connect() as c:
+                c.execute("INSERT INTO opord_force_requests (request_id, save_id, operation_id, task_id, "
+                          "faction, sector, ship_role, ship_size, quantity, priority, reward_budget, req_key, "
+                          "status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          ("fr3", sid, "op3", "t3", "argon", "X", "fight", "l", 1, 3, 90000,
+                           "k3", "open", time.time()))
+                c.commit()
+            self.player2 = _P2Defer()
+            self.build_decisions_llm(sid)
+            # two orders exist from the earlier cases (fight:m placed, fight:xl place_failed) — defer adds NONE
+            chk("defer_holds_the_treasury", len(store.list_build_orders(sid)) == 2)
+        finally:
+            self.memory, self.player2 = orig_m, orig_p
+            self._drain.pop(sid, None)  # W2: don't leak the temp save's action queue into the live drain map
+            shutil.rmtree(d, ignore_errors=True)
+        return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
+                "total": len(checks), "checks": checks}
+
+    def narrator_coverage_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """#150: MECHANICAL coupling gate — every add_world_event kind emitted at importance>=3 anywhere in
+        the bridge MUST be registered narrator-worthy. This lesson recurred twice in one day (#138 taught it,
+        #140 violated it same-day) — so the gate now breaks instead of relying on memory. Source-scanning
+        tripwire: line-window heuristic over memory.py + router.py."""
+        import os
+        import re as _re
+        try:
+            from .narrator import _DELIBERATELY_UNWORTHY, _TOPIC_MAP, _WORTHY_TYPES
+        except ImportError:
+            from narrator import _DELIBERATELY_UNWORTHY, _TOPIC_MAP, _WORTHY_TYPES  # type: ignore
+        checks: list[dict] = []
+        chk = lambda n, c: checks.append({"name": n, "ok": bool(c)})
+        base = os.path.dirname(os.path.abspath(__file__))
+        emitted: set = set()
+        for fn in ("memory.py", "router.py"):
+            try:
+                lines = open(os.path.join(base, fn), encoding="utf-8").read().splitlines()
+            except Exception:
+                continue
+            for i, ln in enumerate(lines):
+                if "add_world_event(" not in ln or "def add_world_event" in ln:
+                    continue
+                window = "\n".join(lines[i:i + 8])
+                mk = _re.search(r'add_world_event\(\s*[^,]+,\s*"([a-z_]+)"', window)
+                mi = _re.search(r"importance\s*=\s*([0-9]+)", window)
+                if mk and mi and int(mi.group(1)) >= 3:
+                    emitted.add(mk.group(1))
+        chk("scanner_found_known_kinds", len(emitted) >= 4 and "contract_paid" in emitted)
+        for k in sorted(emitted):
+            if k in _DELIBERATELY_UNWORTHY:
+                chk(f"declared_exempt:{k}", True)
+                continue
+            chk(f"worthy:{k}", k in _WORTHY_TYPES)
+            chk(f"topic:{k}", k in _TOPIC_MAP)
+        return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
+                "total": len(checks), "checks": checks, "kinds": sorted(emitted)}
+
+    def stations_list(self, save_id: str = "", station_type: str = "") -> dict[str, Any]:
+        """W diagnostics (#152): the station census, optionally filtered by type — the W detector's yard gate
+        was unobservable without it."""
+        rows = self.memory.list_economy_stations(save_id)
+        if station_type:
+            # substring match — live types are raw macro names (#152)
+            rows = [s for s in rows if station_type.lower() in str(s.get("station_type") or "").lower()]
+        return {"ok": True, "count": len(rows),
+                "stations": [{"station_id": s.get("station_id"), "faction_id": s.get("faction_id"),
+                              "sector_id": s.get("sector_id"), "station_name": s.get("station_name"),
+                              "station_type": s.get("station_type"), "needs": (s.get("needs") or [])[:4]}
+                             for s in rows[:200]]}
+
+    def force_requests_list(self, save_id: str = "", status: str = "open") -> dict[str, Any]:
+        """W diagnostics (#152): the durable force-demand ledger — the W detector's demand gate."""
+        with self.memory._connect() as conn:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT request_id, faction, sector, ship_role, ship_size, quantity, priority, reward_budget, "
+                "status, created_at FROM opord_force_requests WHERE save_id=? AND (?='' OR status=?) "
+                "ORDER BY created_at DESC LIMIT 100", (save_id, status or "", status or "")).fetchall()]
+        return {"ok": True, "count": len(rows), "requests": rows}
+
+    def catdat_extract(self, rel: str = "") -> dict[str, Any]:
+        """#149 research tool: read ANY file from the game's packed cat/dat (read-only — the same reader the
+        lore pack uses). Ends the 'vanilla source unreachable' class of research blocks (RML internals etc.)."""
+        if not rel:
+            return {"ok": False, "error": "rel required (e.g. md/rml_escort.xml)"}
+        txt = catdat_mod.extract_text(rel)
+        if txt is None:
+            return {"ok": False, "error": f"not found in cat/dat: {rel}"}
+        return {"ok": True, "rel": rel, "length": len(txt), "text": txt}
+
+    def economy_freshness(self, save_id: str = "") -> dict[str, Any]:
+        """E (#139): per-faction data-freshness surface for the dashboard."""
+        return self.memory.economy_freshness(save_id)
+
+    def economy_freshness_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Oracle for E (#139): fresh data reads fresh; backdated data flags stale; counts are real."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+        chk = lambda n, c: checks.append({"name": n, "ok": bool(c)})
+        d = tempfile.mkdtemp(prefix="nl_efresh_")
+        try:
+            store = MemoryStore(f"{d}/e.sqlite3")
+            sid = "s"
+            store.upsert_faction(sid, "argon", name="Argon")
+            store.economy_stations_upsert(sid, [{"station_id": "st1", "faction_id": "argon",
+                                                 "sector_id": "X", "station_name": "Dock"}]) \
+                if hasattr(store, "economy_stations_upsert") else None
+            store.upsert_economy(sid, "argon", production_health=1.0)
+            store.upsert_fleet_strength(sid, "argon", total_ships=5, fight=5)
+            store.create_or_update_job(sid, "argon", "patrol", target_sector="X", target_faction="teladi",
+                                       reward=1000)
+            r1 = store.economy_freshness(sid)
+            row = next((f for f in r1["factions"] if f["faction_id"] == "argon"), {})
+            chk("faction_row_present", bool(row))
+            chk("fresh_reads_fresh", row.get("stale") is False)
+            chk("counts_real", row.get("ships") == 5 and row.get("open_contracts") == 1)
+            with store._connect() as c:
+                c.execute("UPDATE economy SET updated_at=? WHERE save_id=?", (time.time() - 3600, sid))
+                c.execute("UPDATE fleet_strength SET updated_at=? WHERE save_id=?", (time.time() - 3600, sid))
+                c.commit()
+            r2 = store.economy_freshness(sid)
+            row2 = next((f for f in r2["factions"] if f["faction_id"] == "argon"), {})
+            chk("backdated_flags_stale", row2.get("stale") is True)
+            chk("ages_reported", (row2.get("economy_age_s") or 0) >= 3000)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
+                "total": len(checks), "checks": checks}
+
+    def llm_spend(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """#129: the governor's live status + the persistent per-day×source call ledger — OUR side of the
+        Player2 billing meter (Ken 2026-07-02: 3,375 calls were invisible to our own books)."""
+        return {"ok": True, "status": self.player2.llm_status(), "ledger": self.memory.llm_spend_summary()}
 
     def llm_budget_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        """A7: prove the gate blocks when killed / over-budget and allows otherwise. Restores prior live state."""
-        p2 = self.player2
-        before = p2.llm_status()
+        """A7+#129: prove the gate blocks when killed / over-budget / over-rate, allows otherwise, and writes
+        the persistent per-source ledger. Runs on a THROWAWAY client + temp store — never touches the live
+        governor's windows or ledger (the old version mutated live state; with default-ON rate windows that
+        would burn real budget and drift the ledger)."""
+        import shutil
+        import tempfile
         checks: list[dict] = []
         ok = lambda n, c, d=None: checks.append({"name": n, "pass": bool(c), "detail": d})
+        d = tempfile.mkdtemp(prefix="nl_llmgov_")
         try:
-            p2.set_llm_controls(killed=True, reset=True)
+            store = MemoryStore(f"{d}/g.sqlite3")
+            p2 = Player2Client(base_url="http://127.0.0.1:1", game_client_id="selftest", memory_store=store,
+                               llm_calls_per_minute=3, llm_calls_per_hour=10, llm_session_budget=0,
+                               llm_chat_reserve=2, llm_color_calls_per_hour=1)
+            # #130 chat-priority lane: background may use min-window minus the reserve; chat may fill it.
+            ok("background_allows_within_lane", p2._llm_gate("decider:test") is None)
+            ok("background_blocked_at_reserve", p2._llm_gate("decider:test") is not None)
+            ok("chat_uses_reserved_slots", p2._llm_gate("pop-up") is None and p2._llm_gate("pop-up") is None)
+            ok("chat_blocked_at_full_window", p2._llm_gate("pop-up") is not None)
+            # hour ceiling (any class): backdate past the minute window, fill the hour window
+            p2._llm_times = [(time.time() - 120.0, "chat")] * 10
+            ok("hour_ceiling_blocks", p2._llm_gate("pop-up") is not None)
+            # #130 color allowance: 1/hr spent → color blocked while decisions still flow
+            p2._llm_times = [(time.time() - 120.0, "color")]
+            ok("color_budget_blocks", p2._llm_gate("galaxy_news") is not None)
+            ok("decision_flows_while_color_capped", p2._llm_gate("decider:test") is None)
+            # #130 test-tool guard: blocked by default, explicit override allows
+            ok("test_tools_blocked_by_default", p2._llm_gate("grounded_demo") is not None)
+            p2.set_llm_controls(allow_test=True)
+            p2._llm_times = []
+            ok("test_override_allows", p2._llm_gate("grounded_demo") is None)
+            p2.set_llm_controls(killed=True)
             ok("kill_switch_blocks", p2._llm_gate() is not None)
-            p2.set_llm_controls(killed=False, budget=0, reset=True)
-            ok("unlimited_allows", p2._llm_gate() is None)
-            p2.set_llm_controls(budget=1, reset=True)
+            p2.set_llm_controls(killed=False, budget=1, reset=True)
+            p2._llm_times = []
             g1, g2 = p2._llm_gate(), p2._llm_gate()
             ok("budget_allows_then_blocks", g1 is None and g2 is not None, {"g1": g1, "g2": g2})
+            ok("ledger_persists_by_source",
+               any(r.get("source") == "decider:test" and int(r.get("n") or 0) >= 2
+                   for r in store.llm_spend_summary()))
+            ok("blocked_counter_counts", int(p2.llm_status().get("blocked") or 0) >= 5)
         finally:
-            p2.set_llm_controls(budget=before["budget"], killed=before["killed"], reset=True)
-            p2._llm_calls = before["calls"]
+            shutil.rmtree(d, ignore_errors=True)
         passed = sum(1 for c in checks if c["pass"])
         return {"allPassed": passed == len(checks), "passed": passed, "total": len(checks), "checks": checks}
 

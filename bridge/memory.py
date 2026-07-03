@@ -4025,8 +4025,20 @@ class MemoryStore:
             conn.commit()
         return coa_id
 
+    # #136: display fallbacks that must NEVER be stored as sector DATA (prose≠state, sector edition).
+    # Guarded at the write boundaries (attach_task / create_or_update_job) because prose leaked in from
+    # THREE sources: live composition, and pre-fix tasks_json persisted inside operation_coas rows.
+    _PROSE_SECTOR_PLACEHOLDERS = frozenset({"the sector", "the operational area", "the ao",
+                                            "the contested zone"})
+
+    def _clean_sector(self, v: Any) -> str:
+        s = str(v or "")
+        return "" if s.strip().lower() in self._PROSE_SECTOR_PLACEHOLDERS else s
+
     def attach_task(self, op_id: str, task_type: str, status: str = "planned",
                     coa_id: Optional[str] = None, **fields) -> str:
+        if "target_sector" in fields:
+            fields["target_sector"] = self._clean_sector(fields.get("target_sector"))
         task_id = "task_" + uuid.uuid4().hex[:10]
         cols = ["id", "operation_id", "coa_id", "task_type", "status", "created_at"]
         vals: list = [task_id, op_id, coa_id, task_type, status, time.time()]
@@ -4194,6 +4206,7 @@ class MemoryStore:
                              operation_task_id: Optional[str] = None, evidence: Any = None) -> dict:
         """Create OR update one open job-market listing (anti-spam: ONE open job per job_key; repeated need raises
         reward/urgency + refreshes evidence instead of reposting). job_key = save:faction:type:sector:target:ware."""
+        target_sector = self._clean_sector(target_sector)  # #136: prose placeholders never enter job data
         job_key = f"{save_id}:{issuing_faction}:{job_type}:{target_sector}:{target_faction}:{ware}"
         now = time.time()
         with self._lock, self._connect() as conn:
@@ -4340,11 +4353,15 @@ class MemoryStore:
             pass
         reward = base * (1.0 + 0.15 * max(0, int(urgency or 0))) * (1.0 + max(0.0, min(1.0, intensity)))
         afford = max(0.0, self.budget_available(save_id, faction_id))
-        # A6 slice (Ken doctrine): spend like you can afford it — one contract never commits more than
-        # POLICY_MAX_TREASURY_FRACTION of available liquidity. A rich faction still pays threat price;
-        # a poor one posts what it can back — and the make-vs-buy-vs-talk decision (full A6) decides
-        # whether to post at all.
-        ceiling = afford * self.POLICY_MAX_TREASURY_FRACTION
+        # A6 slice (Ken doctrine): spend like you can afford it — one contract never commits more than a
+        # THREAT-SCALED fraction of available liquidity (#126): a nuisance stays at
+        # POLICY_MAX_TREASURY_FRACTION (5%); an existential fight may commit up to POLICY_ESCALATION_FRACTION
+        # (10%) immediately — the same premium an ignored contract could escalate to, so posting and
+        # escalation obey ONE ceiling and no new constants exist. threat = max(urgency/5, intensity), 0..1.
+        threat = max(min(1.0, max(0, int(urgency or 0)) / 5.0), max(0.0, min(1.0, intensity)))
+        frac = (self.POLICY_MAX_TREASURY_FRACTION
+                + (self.POLICY_ESCALATION_FRACTION - self.POLICY_MAX_TREASURY_FRACTION) * threat)
+        ceiling = afford * frac
         return int(min(reward, afford, ceiling) // 1000 * 1000)
 
     def jobs_committed(self, save_id: str, faction_id: str) -> float:
@@ -4357,9 +4374,10 @@ class MemoryStore:
         return float(row["s"] or 0)
 
     def budget_available(self, save_id: str, faction_id: str) -> float:
-        """True spendable headroom: derived capacity − already spent − committed on outstanding contracts."""
+        """True spendable headroom: derived capacity − already spent − committed on outstanding contracts
+        − reserved on open build orders (W1 #140: a decided build is real committed money)."""
         return (self.budget_capacity(save_id, faction_id) - self.budget_spent(save_id, faction_id)
-                - self.jobs_committed(save_id, faction_id))
+                - self.jobs_committed(save_id, faction_id) - self.build_reserved(save_id, faction_id))
 
     def player_eligible_jobs(self, save_id: str) -> list[dict]:
         """G1 (#75/ADR-003): OPEN market jobs the PLAYER may see as mission offers — visibility='public' plus a
@@ -4468,13 +4486,83 @@ class MemoryStore:
 
     # --- OPORD execution lifecycle: job claim/complete + budget SPEND + task success (#1 build) ----------
     def claim_job(self, save_id: str, job_id: str, claimant: str = "") -> dict:
-        """Mark an open job claimed (player/NPC took the contract)."""
+        """Mark an open job claimed (player/NPC took the contract). N1: the claimant is PERSISTED into the
+        job's evidence (claimed_by/claimed_at) so completion attribution (N3) and the board (N4) know who
+        holds it — the door is claimant-agnostic (player and 'faction:<id>' use the same path, FCFS)."""
         now = time.time()
         with self._lock, self._connect() as conn:
-            n = conn.execute("UPDATE market_jobs SET status='claimed', updated_at=? WHERE id=? AND save_id=? "
-                             "AND status='open'", (now, job_id, save_id)).rowcount or 0
+            row = conn.execute("SELECT evidence_json FROM market_jobs WHERE id=? AND save_id=? AND "
+                               "status='open'", (job_id, save_id)).fetchone()
+            ev: dict = {}
+            if row is not None:
+                try:
+                    ev = json.loads(row["evidence_json"] or "{}") or {}
+                except Exception:
+                    ev = {}
+            ev["claimed_by"] = claimant or "claimant"
+            ev["claimed_at"] = now
+            n = conn.execute("UPDATE market_jobs SET status='claimed', updated_at=?, evidence_json=? "
+                             "WHERE id=? AND save_id=? AND status='open'",
+                             (now, json.dumps(ev), job_id, save_id)).rowcount or 0
             conn.commit()
         return {"ok": n > 0, "id": job_id, "status": "claimed" if n else "not_open", "claimant": claimant}
+
+    def assign_claimed_job_to_contractor(self, save_id: str, job: dict, claimant_faction: str) -> dict:
+        """N2: an NPC-claimed contract ENTERS the proven OPORD actuation pipeline (pending_orders → the MD
+        issuer finds a REAL ship of the ACTING faction → lease → in-game create_order → watchdog). The job's
+        linked operation task flips to the internal-fleet shape with the CLAIMANT as owner — the exact
+        execution path the in-game-proven commit_own_fleet route rides (#9/#11); zero new actuation machinery.
+        Jobs with no op linkage just stay claimed (nothing to execute against)."""
+        tid = str(job.get("operation_task_id")
+                  or ((job.get("evidence_json") or {}).get("operation_task_id")) or "")
+        if not tid:
+            return {"ok": False, "reason": "job has no linked operation task"}
+        self.update_task(tid, status="issued", assigned_actor_type="fleet", owning_faction=claimant_faction,
+                         order_id="pending_ingame", issued_at=time.time())
+        self.add_world_event(save_id, "contractor_dispatch",
+                             f"{claimant_faction} dispatches forces to fulfil a contract "
+                             f"({job.get('job_type')} in {job.get('target_sector') or 'the AO'}).",
+                             primary_faction=claimant_faction, importance=3)  # N4: narrator-worthy
+        return {"ok": True, "task_id": tid, "acting_faction": claimant_faction}
+
+    # N1: verb → the fleet the claimant must actually HAVE to bid (execution is REAL — N2; no fleet, no bid)
+    _VERB_NEEDS_FLEET = {"deliver": "trade", "evacuate": "trade"}
+
+    def contractor_candidates(self, save_id: str, max_jobs: int = 12) -> list[dict]:
+        """N1 (Ken doctrine 2026-07-02: "the NPCs should actually execute the mission, not just pretend"): the
+        LEGAL (claimant faction × open job) menu. A faction may bid on an open public contract iff it is not
+        the ISSUER, not the TARGET, not criminal/player, its trust toward the issuer is not negative, and its
+        ship census actually covers the verb (fight ships; trade ships for logistics verbs). Pure derivation —
+        Player2 (router.contractor_claims_llm) DECIDES; this only draws the menu (ADR-001 division)."""
+        jobs = [j for j in self.list_jobs(save_id, "open")
+                if (j.get("visibility") or "public") == "public"][: int(max_jobs)]
+        fleets = {f.get("faction_id"): f for f in self.list_fleet_strength(save_id)}
+        out: list[dict] = []
+        for f in self.list_factions(save_id):
+            fid = f.get("faction_id") or ""
+            if not fid or fid == "player" or fid in self.CRIMINAL_FACTIONS:
+                continue
+            fl = fleets.get(fid) or {}
+            for j in jobs:
+                issuer = j.get("issuing_faction") or ""
+                if not issuer or fid == issuer or fid == (j.get("target_faction") or ""):
+                    continue
+                # #142 (live defect, first dispatch night): an op-LESS job has no execution path — an NPC
+                # claim on it STRANDS (pretend state, constitution). Only op-linked jobs are claimable by
+                # contractors; the player can still take anything (they fly it personally).
+                if not (j.get("operation_task_id") or (j.get("evidence_json") or {}).get("operation_task_id")):
+                    continue
+                rel = self.get_relationship(save_id, fid, issuer) or {}
+                if float(rel.get("trust") or 0) < 0:
+                    continue
+                verb = (((j.get("evidence_json") or {}).get("task_verb"))
+                        or self._JT_TO_VERB.get(j.get("job_type") or "", "patrol"))
+                need = self._VERB_NEEDS_FLEET.get(verb, "fight")
+                cap = int(fl.get(need) or 0)
+                if cap <= 0:
+                    continue
+                out.append({"faction_id": fid, "job": j, "verb": verb, "need": need, "capacity": cap})
+        return out
 
     def release_job(self, save_id: str, job_id: str, claimant: str = "") -> dict:
         """G5 abort slice: the claimant walked away (player aborted the mission) — reopen the job so the
@@ -4531,12 +4619,21 @@ class MemoryStore:
                 self.attach_report(op_id, "task_update",
                                    f"Job {job.get('job_type')} completed by {claimant or 'a claimant'}; {reward} spent.",
                                    severity=2, evidence={"job_id": job_id, "reward": reward, "claimant": claimant})
+        # N3 (#133): the CLAIMANT gets PAID — issuer debit above, claimant credit here: ONE movement, two
+        # ledgers. Only NPC-faction claimants earn treasury; the player's payout is reward_player in MD.
+        cl = claimant.split(":", 1)[1] if str(claimant or "").startswith("faction:") else str(claimant or "")
+        if str(claimant or "").startswith("faction:") and reward > 0:
+            self.record_budget_income(save_id, cl, reward)
+            self.add_world_event(save_id, "contract_paid",
+                                 f"{fac} pays {cl} {reward:,} Cr for a completed {job.get('job_type')} contract.",
+                                 primary_faction=fac, secondary_faction=cl, importance=3)  # N4: narrator-worthy
         try:
             # Honouring a contract builds trust with the claimant (attitude-only — ADR-005 legal; feeds
             # briefings/scenes so factions REMEMBER who does their work). Called OUTSIDE any lock (deadlock rule).
-            if claimant:
-                self.adjust_relationship(save_id, fac, claimant, dtrust=3,
-                                         summary=f"{claimant} honoured a {job.get('job_type')} contract for {fac}")
+            # #133 fix: strip the faction: prefix — the raw "faction:<id>" string must never enter relationships.
+            if cl:
+                self.adjust_relationship(save_id, fac, cl, dtrust=3,
+                                         summary=f"{cl} honoured a {job.get('job_type')} contract for {fac}")
         except Exception:
             pass
         return {"ok": True, "id": job_id, "status": "completed", "reward_spent": reward, "faction_spent_total": spent_total}
@@ -4583,9 +4680,27 @@ class MemoryStore:
                 "WHERE o.save_id=? AND t.assigned_actor_type='fleet' AND t.status='issued' "
                 "AND (t.order_id IS NULL OR t.order_id='pending_ingame') "
                 "AND o.status IN ('active','opord_issued','frago_required')", (save_id,)).fetchall()
+        # N2: contractor tasks act under the CLAIMANT's flag — a claimed job linked to the task overrides the
+        # acting faction (the MD issuer then finds/orders a CLAIMANT ship). Player-claimed tasks never appear
+        # here (their assigned_actor_type stays NULL — only assign_claimed_job_to_contractor flips it).
+        claimed_by: dict = {}
+        with self._connect() as conn:
+            jr = conn.execute("SELECT operation_task_id, evidence_json FROM market_jobs WHERE save_id=? AND "
+                              "status='claimed' AND operation_task_id IS NOT NULL AND operation_task_id != ''",
+                              (save_id,)).fetchall()
+        for row in jr:
+            try:
+                ev = json.loads(row["evidence_json"] or "{}") or {}
+            except Exception:
+                ev = {}
+            cb = str(ev.get("claimed_by") or "")
+            if cb.startswith("faction:"):
+                claimed_by[str(row["operation_task_id"])] = cb.split(":", 1)[1]
         for r in rows:
             r = dict(r)
-            out.append({"task_id": r["task_id"], "operation_id": r["operation_id"], "faction": r["faction_id"],
+            actor = claimed_by.get(str(r["task_id"]))
+            out.append({"task_id": r["task_id"], "operation_id": r["operation_id"],
+                        "faction": actor or r["faction_id"], "contractor": bool(actor),
                         "task_type": r["task_type"], "sector": r["target_sector"] or r["op_sector"],
                         "target_faction": r["target_faction"],
                         # posture derives from the Player2-selected task type (execution semantics, deterministic):
@@ -4631,14 +4746,34 @@ class MemoryStore:
         """The MD issued a real create_order for the leased ship → lease 'issued'; the task goes 'active'."""
         now = time.time()
         with self._lock, self._connect() as conn:
-            row = conn.execute("SELECT task_id FROM opord_asset_leases WHERE save_id=? AND lease_id=?",
-                               (save_id, lease_id)).fetchone()
+            row = conn.execute("SELECT task_id, ship_name, sector, faction FROM opord_asset_leases "
+                               "WHERE save_id=? AND lease_id=?", (save_id, lease_id)).fetchone()
             conn.execute("UPDATE opord_asset_leases SET status='issued', issued_at=?, last_seen_at=?, "
                          "assigned_order_id=? WHERE lease_id=?", (now, now, assigned_order_id, lease_id))
             conn.commit()
         if row and row["task_id"]:
             self.update_task(row["task_id"], status="active", order_id=assigned_order_id or "issued",
                              activated_at=now)
+            # N4b (#145, Ken: "how am I supposed to know what ships are doing what"): when the issued order
+            # serves an NPC-CLAIMED contract, name the ACTUAL HULL in a narrator-worthy event — the player can
+            # map-search the ship name. SPEC 1l: no ids; ship name + sector are world terms.
+            try:
+                with self._connect() as conn:
+                    jrow = conn.execute("SELECT * FROM market_jobs WHERE save_id=? AND operation_task_id=? "
+                                        "AND status='claimed'", (save_id, str(row["task_id"]))).fetchone()
+                if jrow is not None:
+                    job = self._decode_op_row(jrow)
+                    cb = str(((job.get("evidence_json") or {}).get("claimed_by")) or "")
+                    if cb.startswith("faction:") and row["ship_name"]:
+                        self.add_world_event(
+                            save_id, "contractor_underway",
+                            f"{cb.split(':', 1)[1]}'s {row['ship_name']} takes station"
+                            f"{(' in ' + row['sector']) if row['sector'] else ''} under a "
+                            f"{job.get('job_type') or ''} contract for {job.get('issuing_faction') or ''}.",
+                            primary_faction=cb.split(":", 1)[1],
+                            secondary_faction=str(job.get("issuing_faction") or ""), importance=3)
+            except Exception:
+                pass
         return {"ok": True, "lease_id": lease_id, "status": "issued"}
 
     def record_order_event(self, save_id: str, lease_id: str, event: str, evidence: Any = None) -> dict:
@@ -4667,10 +4802,43 @@ class MemoryStore:
             if status == "completed":
                 self.update_task(row["task_id"], status="completed", completed_at=now,
                                  evidence_json={"execution": "order_completed"})
+                self._settle_contractor_job(save_id, str(row["task_id"]), "completed")
             elif status in ("failed", "lost"):
                 self.update_task(row["task_id"], status="failed", failed_at=now,
                                  evidence_json={"execution": status})
+                self._settle_contractor_job(save_id, str(row["task_id"]), status)
         return {"ok": True, "lease_id": lease_id, "status": status}
+
+    def _settle_contractor_job(self, save_id: str, task_id: str, outcome: str) -> Optional[dict]:
+        """N3 (#133): if a terminal task belongs to an NPC-CLAIMED contract, SETTLE it from the same observed
+        evidence the fleet path trusts — completed → complete_job (issuer debited, claimant credited, trust +3);
+        failed/lost → release_job (the work re-lists) + trust −2 + a public world event. Player-claimed jobs
+        never settle here (their tasks never carry assigned_actor_type=fleet; the MD mission path pays them)."""
+        with self._connect() as conn:
+            jrow = conn.execute("SELECT * FROM market_jobs WHERE save_id=? AND operation_task_id=? AND "
+                                "status='claimed'", (save_id, task_id)).fetchone()
+        if not jrow:
+            return None
+        job = self._decode_op_row(jrow)
+        cb = str(((job.get("evidence_json") or {}).get("claimed_by")) or "")
+        if not cb.startswith("faction:"):
+            return None
+        cfid = cb.split(":", 1)[1]
+        if outcome == "completed":
+            return self.complete_job(save_id, str(job.get("id")), claimant=cb,
+                                     evidence={"via": "order_completed", "task_id": task_id})
+        res = self.release_job(save_id, str(job.get("id")), claimant=cb)
+        self.add_world_event(save_id, "contract_failed",
+                             f"{cfid} loses the {job.get('job_type')} contract for "
+                             f"{job.get('issuing_faction')} — forces {outcome}; the work is re-listed.",
+                             primary_faction=cfid, secondary_faction=job.get("issuing_faction") or "",
+                             importance=3)  # N4: narrator-worthy
+        try:
+            self.adjust_relationship(save_id, job.get("issuing_faction") or "", cfid, dtrust=-2,
+                                     summary=f"{cfid} failed a {job.get('job_type')} contract")
+        except Exception:
+            pass
+        return res
 
     def release_asset(self, save_id: str, lease_id: str, reason: str = "") -> dict:
         """Release a lease (idempotent — a terminal lease is a no-op)."""
@@ -5641,6 +5809,19 @@ class MemoryStore:
         its job_key is recomputed so dedupe stays coherent. Claimed jobs are left alone (the player accepted
         what was offered). The board text refreshes at the next reprice/escalation withdraw+re-offer cycle."""
         fixed = []
+        # #136 hygiene rider: scrub PROSE placeholders that leaked into sector data before the fix
+        # ("the sector" / "the operational area" as literal target_sector) — empty re-resolves via #28.
+        with self._lock, self._connect() as conn:
+            n_scrub = conn.execute("UPDATE market_jobs SET target_sector='' WHERE save_id=? AND "
+                                   "status IN ('open','claimed') AND target_sector IN "
+                                   "('the sector', 'the operational area', 'the AO', 'the contested zone')",
+                                   (save_id,)).rowcount or 0
+            conn.execute("UPDATE operation_tasks SET target_sector='' WHERE target_sector IN "
+                         "('the sector', 'the operational area', 'the AO', 'the contested zone') AND "
+                         "operation_id IN (SELECT id FROM military_operations WHERE save_id=?)", (save_id,))
+            conn.commit()
+        if n_scrub:
+            fixed.append({"scrubbed_prose_sectors": n_scrub})
         for j in self.list_jobs(save_id, "open"):
             verb = str(((j.get("evidence_json") or {}).get("task_verb")) or "")
             want = self._VERB_TO_JT.get(verb)
@@ -5663,10 +5844,41 @@ class MemoryStore:
                     fixed.append({"id": j.get("id"), "from": j.get("job_type"), "to": want})
         return {"ok": True, "fixed": len(fixed), "items": fixed}
 
+    # G5 (#135): an open job whose OPERATION is gone/concluded is RESIDUE — the cause died but the listing
+    # lingered (A5c cancels on conclude, but pre-A5c rows and edge paths leak). Jobs with a LIVE op never
+    # expire here: the need persists and escalation keeps sweetening them (by design).
+    JOB_ORPHAN_TTL_S = 3600.0
+
+    def expire_orphan_jobs(self, save_id: str) -> dict:
+        """G5 residue purge, the job half: open jobs older than JOB_ORPHAN_TTL_S whose operation_id is empty
+        or references a non-live operation → status='expired' + a world event. Rides advance_operations."""
+        now = time.time()
+        live = {o.get("id") for o in self.list_operations(save_id)
+                if str(o.get("status") or "") in ("active", "opord_issued", "frago_required", "assessing")}
+        expired = []
+        for j in self.list_jobs(save_id, "open"):
+            if (now - float(j.get("updated_at") or now)) < self.JOB_ORPHAN_TTL_S:
+                continue
+            op = str(j.get("operation_id") or "")
+            if op and op in live:
+                continue
+            with self._lock, self._connect() as conn:
+                n = conn.execute("UPDATE market_jobs SET status='expired', updated_at=? "
+                                 "WHERE id=? AND status='open'", (now, j.get("id"))).rowcount or 0
+                conn.commit()
+            if n:
+                expired.append(j.get("id"))
+        if expired:
+            self.add_world_event(save_id, "contracts_expired",
+                                 f"{len(expired)} stale contract listing(s) withdrawn from the market "
+                                 "(their operations have concluded).")
+        return {"ok": True, "expired": len(expired), "ids": expired}
+
     def advance_operations(self, save_id: str) -> dict:
         """OPORD pipeline driver — runs each BUILT stage in spec order for one save. Extended as phases land
         (P2 recognize → P3 analyse → P4 COA → P5 OPORD → P6 route → P7 assess/FRAGO → OC1 consume-negotiations )."""
         self.reconcile_job_verb_types(save_id)                        # A4 invariant: type follows verb (self-heal)
+        self.expire_orphan_jobs(save_id)                              # G5: cause died → listing dies (#135)
         self.sweep_risk_watches(save_id)                              # A6: attribute realized gambles first
         rec = self.recognize_threats(save_id)
         ana = self.analyze_pending_missions(save_id)
@@ -5743,6 +5955,68 @@ class MemoryStore:
         for jf in ("key_needs", "shortages", "trade_pacts", "trade_restrictions"):
             row[jf] = json.loads(row.pop(f"{jf}_json") or "null")
         return row
+
+    def economy_freshness(self, save_id: str) -> dict:
+        """E (#139): the ECONOMY TRUTH surface — how FRESH is each layer of grounded world data, per faction
+        (station census count+age, economy-row age, fleet-census age, open contracts) plus save-level newest
+        world/hostile event ages. Staleness (>15 min) is a WARNING, not a failure: decisions built on old
+        reads should LOOK old on the dashboard (Economy Update spec §7). Pure read; every aggregate guarded."""
+        now = time.time()
+        st: dict = {}
+        eco: dict = {}
+        fl: dict = {}
+        jobs: dict = {}
+        ev_t = he_t = None
+        with self._connect() as conn:
+            try:
+                st = {r["faction_id"]: dict(r) for r in conn.execute(
+                    "SELECT faction_id, COUNT(*) AS stations, MAX(last_seen_ts) AS newest "
+                    "FROM economy_stations WHERE save_id=? GROUP BY faction_id", (save_id,)).fetchall()}
+            except Exception:
+                pass
+            try:
+                eco = {r["faction_id"]: r["updated_at"] for r in conn.execute(
+                    "SELECT faction_id, updated_at FROM economy WHERE save_id=?", (save_id,)).fetchall()}
+            except Exception:
+                pass
+            try:
+                fl = {r["faction_id"]: dict(r) for r in conn.execute(
+                    "SELECT faction_id, total_ships, updated_at FROM fleet_strength WHERE save_id=?",
+                    (save_id,)).fetchall()}
+            except Exception:
+                pass
+            try:
+                jobs = {r["issuing_faction"]: r["n"] for r in conn.execute(
+                    "SELECT issuing_faction, COUNT(*) AS n FROM market_jobs WHERE save_id=? AND "
+                    "status='open' GROUP BY issuing_faction", (save_id,)).fetchall()}
+            except Exception:
+                pass
+            try:
+                ev_t = (conn.execute("SELECT MAX(created_at) AS t FROM world_events WHERE save_id=?",
+                                     (save_id,)).fetchone() or {"t": None})["t"]
+            except Exception:
+                pass
+            try:
+                he_t = (conn.execute("SELECT MAX(ts) AS t FROM hostile_events WHERE save_id=?",
+                                     (save_id,)).fetchone() or {"t": None})["t"]
+            except Exception:
+                pass
+        STALE_S = 900.0
+        age = lambda t: (round(max(0.0, now - float(t)), 0) if t else None)
+        factions = []
+        for f in sorted(set(st) | set(eco) | set(fl) | set(jobs)):
+            s = st.get(f) or {}
+            frow = fl.get(f) or {}
+            newest = max(float(s.get("newest") or 0), float(eco.get(f) or 0),
+                         float(frow.get("updated_at") or 0))
+            factions.append({"faction_id": f, "stations": int(s.get("stations") or 0),
+                             "station_age_s": age(s.get("newest")), "economy_age_s": age(eco.get(f)),
+                             "fleet_age_s": age(frow.get("updated_at")),
+                             "ships": int(frow.get("total_ships") or 0),
+                             "open_contracts": int(jobs.get(f) or 0),
+                             "stale": ((now - newest) > STALE_S) if newest else True})
+        return {"ok": True, "now": now, "stale_after_s": STALE_S, "factions": factions,
+                "save": {"world_event_age_s": age(ev_t), "hostile_event_age_s": age(he_t)}}
 
     def get_economy(self, save_id: str, faction_id: str) -> Optional[dict]:
         with self._connect() as conn:
@@ -5851,6 +6125,20 @@ class MemoryStore:
             row = conn.execute("SELECT spent FROM faction_budget WHERE save_id=? AND faction_id=?",
                                (save_id, faction_id)).fetchone()
         return float(row["spent"]) if row else 0.0
+
+    def record_budget_income(self, save_id: str, faction_id: str, amount: float) -> float:
+        """N3 (#133): contract EARNINGS — income offsets the faction's spent ledger (spent may go NEGATIVE =
+        net surplus), raising budget_available without touching derived capacity. Legal under words≠resources:
+        the credits were really moved — the issuer's record_budget_spend debit happens in the same settlement."""
+        amount = max(0.0, float(amount or 0))
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute("""
+                INSERT INTO faction_budget (save_id, faction_id, spent, updated_at) VALUES (?,?,?,?)
+                ON CONFLICT(save_id, faction_id) DO UPDATE SET spent = spent + excluded.spent, updated_at=excluded.updated_at
+            """, (save_id, faction_id, -amount, now))
+            conn.commit()
+        return self.budget_spent(save_id, faction_id)
 
     def record_budget_spend(self, save_id: str, faction_id: str, amount: float) -> float:
         amount = max(0.0, float(amount or 0))
@@ -6510,6 +6798,29 @@ class MemoryStore:
             self.record_loss(save_id, faction_id, float(fight_drop), kind="combat")
         return {"faction_id": faction_id, **vals}
 
+    def record_llm_call(self, source: str = "") -> None:
+        """#129: OUR side of the Player2 billing meter — a persistent per-day×source call ledger written at the
+        client gate, so spend survives watcher restarts and the dark pool (news/comms/reactions/tests) is
+        finally visible. Idempotent table creation; never raises into the call path."""
+        day = time.strftime("%Y-%m-%d")
+        src = (source or "unknown")[:64]
+        with self._lock, self._connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS llm_calls (day TEXT, source TEXT, n INTEGER, "
+                         "PRIMARY KEY (day, source))")
+            conn.execute("INSERT INTO llm_calls (day, source, n) VALUES (?, ?, 1) "
+                         "ON CONFLICT(day, source) DO UPDATE SET n = n + 1", (day, src))
+            conn.commit()
+
+    def llm_spend_summary(self, limit: int = 200) -> list[dict]:
+        """#129: the ledger, newest day first, biggest spender first."""
+        with self._connect() as conn:
+            try:
+                rows = conn.execute("SELECT day, source, n FROM llm_calls ORDER BY day DESC, n DESC LIMIT ?",
+                                    (int(limit),)).fetchall()
+            except Exception:
+                return []
+        return [dict(r) for r in rows]
+
     def list_fleet_strength(self, save_id: str) -> list[dict]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM fleet_strength WHERE save_id=? ORDER BY total_ships DESC",
@@ -6608,6 +6919,161 @@ class MemoryStore:
                 self.add_agreement(save_id, a, b, type="ceasefire", status="kept")
                 closed += 1
         return {"at_war": len(at_war), "active_conflicts": len(at_war), "opened": opened, "closed": closed}
+
+    # ---- W1 (#140): build_orders — war losses become REAL replacement hulls (war-industry spec) ----------
+    # W2 (#148): 'placing' = drain action emitted, awaiting the game's report. Reserve holds through every
+    # open status; place_failed is TERMINAL and excluded → the reserve auto-releases (spend on completion,
+    # release on failure).
+    _BUILD_OPEN_STATUSES = ("decided", "placing", "placed", "supplied", "building")
+
+    def mark_build_placed(self, save_id: str, order_id: str, found: int = 0) -> dict:
+        """W2 (#148): the game reported how many rebuild job slots activated. found>0 → 'placed' (+ narrator
+        event: the fleet is on the slipway); found==0 → 'place_failed' (no suitable job/hull — reserve
+        releases via status exclusion)."""
+        now = time.time()
+        with self._connect() as conn:
+            self._ensure_build_orders(conn)
+            row = conn.execute("SELECT * FROM build_orders WHERE save_id=? AND id=?",
+                               (save_id, order_id)).fetchone()
+        if not row:
+            return {"ok": False, "reason": "order not found"}
+        order = self._decode_op_row(row)
+        status = "placed" if int(found or 0) > 0 else "place_failed"
+        ev = order.get("evidence_json") or {}
+        ev["slots_activated"] = int(found or 0)
+        ev["placed_at"] = now
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE build_orders SET status=?, evidence_json=?, updated_at=? WHERE id=?",
+                         (status, json.dumps(ev), now, order_id))
+            conn.commit()
+        supply_jobs: list = []
+        if status == "placed":
+            self.add_world_event(save_id, "build_placed",
+                                 f"{order.get('faction')} lays down {int(found or 0)} replacement hull(s) "
+                                 f"at {order.get('shipyard_name') or 'their shipyard'} — construction underway.",
+                                 primary_faction=str(order.get("faction") or ""), importance=3)
+            # W3 (#151): the game's construction CONSUMES the shipyard's real resources — post supply
+            # contracts against the BUILDING yard's ACTUAL needs (needs_json from the economy sync; never an
+            # invented bill — the #141 recipe's consequence). Deduped naturally by job_key (ware in key);
+            # deliver-verb jobs flow to the board AND the NPC contractor market like any other demand.
+            fac = str(order.get("faction") or "")
+            yard = next((s for s in self.list_economy_stations(save_id, fac)
+                         if s.get("station_id") == order.get("shipyard_station_id")), None)
+            needs = [str(w) for w in ((yard or {}).get("needs") or [])][:3]
+            for w in needs:
+                j = self.create_or_update_job(
+                    save_id, fac, "supply", target_sector=str((yard or {}).get("sector_id") or ""),
+                    ware=w, reward=self.price_job(save_id, fac, "supply", urgency=2),
+                    urgency=2, evidence={"task_verb": "deliver", "build_order_id": order_id,
+                                         "shipyard_station_id": order.get("shipyard_station_id"),
+                                         "reason": "shipyard construction supply"})
+                supply_jobs.append(j.get("id"))
+            if supply_jobs:
+                ev["supply_job_ids"] = supply_jobs
+                with self._lock, self._connect() as conn:
+                    conn.execute("UPDATE build_orders SET evidence_json=?, updated_at=? WHERE id=?",
+                                 (json.dumps(ev), time.time(), order_id))
+                    conn.commit()
+        return {"ok": True, "id": order_id, "status": status, "slots_activated": int(found or 0),
+                "supply_jobs": supply_jobs}
+
+    def _ensure_build_orders(self, conn) -> None:
+        conn.execute("""CREATE TABLE IF NOT EXISTS build_orders (
+            id TEXT PRIMARY KEY, save_id TEXT NOT NULL, faction TEXT NOT NULL,
+            shipyard_station_id TEXT, shipyard_name TEXT, hull_class TEXT NOT NULL,
+            count INTEGER DEFAULT 1, wares_bill_json TEXT, budget_reserved INTEGER DEFAULT 0,
+            status TEXT NOT NULL, evidence_json TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL)""")
+
+    def build_order_candidates(self, save_id: str, window_s: float = 7200.0) -> list[dict]:
+        """W1 detector (deterministic — Player2 DECIDES, ADR-001): a faction is a BUILD candidate when it has
+        (a) recent combat losses in the window, (b) open force_requests (the durable unmet demand ledger), and
+        (c) a REAL owned shipyard/wharf in the station census. hull_class = role:size straight from the
+        requests; the reserve is the requests' OWN vetted reward budgets capped by budget_available — NO
+        invented ware bills (W2 note: v1 places via job quotas; bills arrive with W3's harvest). Dedupe: one
+        open order per faction+hull_class."""
+        now = time.time()
+        with self._connect() as conn:
+            self._ensure_build_orders(conn)
+            reqs = [dict(r) for r in conn.execute(
+                "SELECT faction, ship_role, ship_size, SUM(quantity) AS qty, SUM(reward_budget) AS budget "
+                "FROM opord_force_requests WHERE save_id=? AND status='open' "
+                "GROUP BY faction, ship_role, ship_size", (save_id,)).fetchall()]
+            losses = {r["faction_id"]: float(r["s"] or 0) for r in conn.execute(
+                "SELECT faction_id, SUM(amount) AS s FROM war_losses WHERE save_id=? AND ts>=? "
+                "GROUP BY faction_id", (save_id, now - window_s)).fetchall()}
+            ph = ",".join("?" * len(self._BUILD_OPEN_STATUSES))
+            open_orders = {(r["faction"], r["hull_class"]) for r in conn.execute(
+                f"SELECT faction, hull_class FROM build_orders WHERE save_id=? AND status IN ({ph})",
+                (save_id, *self._BUILD_OPEN_STATUSES)).fetchall()}
+        yards: dict = {}
+        for s in self.list_economy_stations(save_id):
+            # #152 live finding: station_type carries the raw MACRO name ("station_xen_shipyard_base_01_macro"),
+            # not a clean word — match by SUBSTRING or the yard gate never fires on real data.
+            _t = str(s.get("station_type") or "").lower()
+            if "shipyard" in _t or "wharf" in _t:
+                yards.setdefault(s.get("faction_id"), []).append(s)
+        out = []
+        for r in reqs:
+            f = r["faction"]
+            if not f or losses.get(f, 0.0) <= 0 or f not in yards:
+                continue
+            hull = f"{r['ship_role'] or 'fight'}:{r['ship_size'] or 'm'}"
+            if (f, hull) in open_orders:
+                continue
+            afford = max(0.0, self.budget_available(save_id, f))
+            reserve = int(min(float(r["budget"] or 0) or afford * 0.05, afford))
+            if reserve <= 0:
+                continue
+            yard = yards[f][0]
+            out.append({"faction": f, "hull_class": hull, "count": max(1, int(r["qty"] or 1)),
+                        "shipyard_station_id": yard.get("station_id"),
+                        "shipyard_name": yard.get("station_name"),
+                        "budget_reserved": reserve, "recent_losses": losses.get(f, 0.0)})
+        return out
+
+    def create_build_order(self, save_id: str, cand: dict, decided_by: str = "player2") -> dict:
+        """W1: write the ledger row (status=decided). The reserve BITES immediately — build_reserved is
+        subtracted in budget_available (reserve at decision, spend on completion, release on failure)."""
+        now = time.time()
+        oid = "build_" + uuid.uuid4().hex[:10]
+        with self._lock, self._connect() as conn:
+            self._ensure_build_orders(conn)
+            conn.execute("INSERT INTO build_orders (id, save_id, faction, shipyard_station_id, shipyard_name, "
+                         "hull_class, count, wares_bill_json, budget_reserved, status, evidence_json, "
+                         "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (oid, save_id, str(cand.get("faction") or ""), cand.get("shipyard_station_id"),
+                          cand.get("shipyard_name"), str(cand.get("hull_class") or ""),
+                          max(1, int(cand.get("count") or 1)), None,
+                          int(cand.get("budget_reserved") or 0), "decided",
+                          json.dumps({"decided_by": decided_by,
+                                      "recent_losses": cand.get("recent_losses")}), now, now))
+            conn.commit()
+        self.add_world_event(save_id, "build_decided",
+                             f"{cand.get('faction')} orders {cand.get('count') or 1}x {cand.get('hull_class')} "
+                             f"replacement hulls at {cand.get('shipyard_name') or 'their shipyard'}.",
+                             primary_faction=str(cand.get("faction") or ""), importance=3)
+        return {"ok": True, "id": oid, "status": "decided"}
+
+    def build_reserved(self, save_id: str, faction_id: str) -> float:
+        """W1: credits reserved on OPEN build orders — real committed money, counted against headroom."""
+        with self._connect() as conn:
+            self._ensure_build_orders(conn)
+            ph = ",".join("?" * len(self._BUILD_OPEN_STATUSES))
+            row = conn.execute(f"SELECT COALESCE(SUM(budget_reserved),0) AS s FROM build_orders WHERE "
+                               f"save_id=? AND faction=? AND status IN ({ph})",
+                               (save_id, faction_id, *self._BUILD_OPEN_STATUSES)).fetchone()
+        return float(row["s"] or 0)
+
+    def list_build_orders(self, save_id: str, status: Optional[str] = None) -> list[dict]:
+        with self._connect() as conn:
+            self._ensure_build_orders(conn)
+            if status:
+                rows = conn.execute("SELECT * FROM build_orders WHERE save_id=? AND status=? "
+                                    "ORDER BY updated_at DESC", (save_id, status)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM build_orders WHERE save_id=? ORDER BY updated_at DESC",
+                                    (save_id,)).fetchall()
+        return [self._decode_op_row(r) for r in rows]
 
     def record_loss(self, save_id: str, faction_id: str, amount: float,
                     kind: str = "ship", sector_id: str = "") -> None:
@@ -7790,7 +8256,11 @@ def opord_generate_coas(op: dict) -> list[dict]:
     """Candidate COAs from the threat + the operation's analysed assets. Screening + doctrine decide which wins;
     this just offers the menu. Always offers the full relevant set (don't pre-filter — that's screening's job)."""
     analysis = op.get("mission_analysis_json") or {}
-    sector = op.get("target_sector") or "the sector"
+    # #136: PROSE ≠ STATE, sector edition — the display fallback must NEVER enter task/job data. `sector`
+    # (bare, possibly "") goes into task dicts; `sector_prose` only into concept strings. An empty task
+    # sector resolves later via resolve_job_sector (#28 machinery: hostile-event sector → most-attacked).
+    sector = op.get("target_sector") or ""
+    sector_prose = sector or "the sector"
     target = op.get("target_faction") or "the enemy"
     faction = op.get("faction_id") or "the faction"
     is_criminal = target in MemoryStore.CRIMINAL_FACTIONS
@@ -7808,14 +8278,14 @@ def opord_generate_coas(op: dict) -> list[dict]:
              "expected_duration": 2400},
         ]
     coas = [
-        {"coa_type": "defensive_posture", "concept": f"Hold a defensive posture in {sector}.",
+        {"coa_type": "defensive_posture", "concept": f"Hold a defensive posture in {sector_prose}.",
          "tasks": [{"task_type": "patrol_sector", "sector": sector, "duration": 1800}],
          "required_assets": {"combat_ships": 1}, "required_budget": 0, "expected_duration": 1800},
-        {"coa_type": "organic_patrol", "concept": f"Deploy patrol ships to {sector}.",
+        {"coa_type": "organic_patrol", "concept": f"Deploy patrol ships to {sector_prose}.",
          "tasks": [{"task_type": "patrol_sector", "sector": sector, "duration": 1800},
                    {"task_type": "engage_hostiles", "target_faction": target, "rules": ["respond_only"]}],
          "required_assets": {"combat_ships": 3}, "required_budget": 0, "expected_duration": 1800},
-        {"coa_type": "hire_contractors", "concept": f"Post a patrol contract for {sector}.",
+        {"coa_type": "hire_contractors", "concept": f"Post a patrol contract for {sector_prose}.",
          "tasks": [{"task_type": "post_patrol_contract", "sector": sector}],
          "required_assets": {}, "required_budget": 120000, "expected_duration": 2400},
         {"coa_type": "raid_enemy_logistics", "concept": f"Raid {target} logistics to relieve pressure.",
