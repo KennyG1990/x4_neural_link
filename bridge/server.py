@@ -162,12 +162,28 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/ops/contractor_claims_selftest":
             self._send_json(200, self.router.contractor_claims_selftest())
             return
+        if parsed.path == "/api/ops/persuade":
+            # D1 (#155) — manual dev door ONLY (chat wiring is D3; in-game actuation gated by persuasion_enabled)
+            self._send_json(200, self.router.persuade({
+                "save_id": query.get("save_id", [""])[0],
+                "faction_id": query.get("faction_id", [""])[0],
+                "target": query.get("target", [""])[0],
+                "direction": query.get("direction", ["hostile"])[0],
+                "tone": query.get("tone", ["neutral"])[0],
+                "argument": query.get("argument", [""])[0]}))
+            return
+        if parsed.path == "/api/ops/persuasion_selftest":
+            self._send_json(200, self.router.persuasion_selftest())
+            return
         if parsed.path == "/api/ops/llm_spend":
             # #129: governor status + persistent per-day×source call ledger
             self._send_json(200, self.router.llm_spend())
             return
         if parsed.path == "/api/economy/freshness":
             self._send_json(200, self.router.economy_freshness(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/war_industry":
+            self._send_json(200, self.router.war_industry(query.get("save_id", [""])[0]))
             return
         if parsed.path == "/api/economy/stations_list":
             self._send_json(200, self.router.stations_list(query.get("save_id", [""])[0],

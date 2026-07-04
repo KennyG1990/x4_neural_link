@@ -666,6 +666,28 @@ function renderBudgets(resp, saveId) {
   `).join("") || `<tr><td colspan="5" class="dim">No economy-bearing factions for ${esc(saveId)} yet.</td></tr>`;
 }
 
+function renderWarIndustry(resp, saveId) {
+  const t = document.getElementById("warIndustryTitle");
+  if (t) t.textContent = "War Industry — keels laid, hulls launched — " + saveId;
+  const body = document.getElementById("warIndustryBody");
+  if (!body) return;
+  const rows = (resp && resp.orders) || [];
+  const money = (v) => (v == null) ? "" : Math.round(Number(v)).toLocaleString();
+  const sCls = (s) => s === "completed" ? "ok" : (s === "place_failed" ? "bad" : (s === "placed" ? "" : "dim"));
+  body.innerHTML = rows.map((o) => `
+    <tr>
+      ${td(o.faction, "mono")}
+      ${td(o.hull_class)}
+      ${td(o.count)}
+      ${td(o.shipyard || "—")}
+      <td><span class="chip ${sCls(o.status)}">${esc(o.status)}</span></td>
+      ${td(money(o.reserved))}
+      ${td((o.supply_total ? (o.supply_total - o.supply_open) + "/" + o.supply_total : "—"))}
+      ${td(o.health, o.health === "ok" ? "ok" : "warn")}
+    </tr>
+  `).join("") || `<tr><td colspan="8" class="dim">No build orders in ${esc(saveId)} yet — the yards await real demand.</td></tr>`;
+}
+
 function renderContractors(resp, saveId) {
   const t = document.getElementById("contractorTitle");
   if (t) t.textContent = "Contractor Operations — who is doing what — " + saveId;
@@ -734,7 +756,7 @@ async function refresh() {
   const u = (p) => getJson(p + (p.includes("?") ? "&" : "?") + "save_id=" + encodeURIComponent(uSave));
   const [health, telemetry, memNpcs, memMetrics, evtState, saves, factions, rels,
          strategic, incidents, economy, conflicts, sectors, fleets, agreements, worldEvents, conversations, influenceLog, p2status,
-         social, rumors, playerRole, budgets, llmBudget, ops, opsHealth, freshness, contractors] = await Promise.all([
+         social, rumors, playerRole, budgets, llmBudget, ops, opsHealth, freshness, contractors, warIndustry] = await Promise.all([
     getJson("/health"),
     getJson("/api/telemetry?limit=100"),
     getJson("/api/memory/npcs").catch(() => ({ npcs: [] })),
@@ -763,6 +785,7 @@ async function refresh() {
     u("/api/ops/health").catch(() => ({ unhealthy: [] })),
     u("/api/economy/freshness").catch(() => ({ factions: [] })),  // E (#139)
     u("/api/contractor_ops").catch(() => ({ contractors: [] })),  // N4b (#145)
+    u("/api/war_industry").catch(() => ({ orders: [] })),  // W5 (#153)
   ]);
   renderSaves(saves);
   renderMemory(memNpcs, memMetrics);
@@ -785,6 +808,7 @@ async function refresh() {
   renderBudgets(budgets, uSave);
   renderFreshness(freshness, uSave);
   renderContractors(contractors, uSave);
+  renderWarIndustry(warIndustry, uSave);
   renderLlmBudget(llmBudget);
   if (!p2Poll && p2status && (p2status.ok !== undefined)) renderP2(p2status);
   if (selectedNpcKey) showNpc(selectedNpcKey).catch(() => {});

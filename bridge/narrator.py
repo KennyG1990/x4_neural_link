@@ -33,7 +33,11 @@ _WORTHY_TYPES = {"battle", "war", "conflict", "diplomatic", "sector_change", "ec
                  "build_decided", "build_placed",
                  # #150 tripwire find: peace was emitted at importance>=3 but never registered — a war ENDING
                  # is at least as historic as one starting.
-                 "peace"}
+                 "peace",
+                 # W4 (#153): a warship leaving the slipway closes the war-industry arc.
+                 "hull_launched",
+                 # D1 (#155): a faction moved by the player's direct appeal is political history.
+                 "persuasion"}
 
 # #150: kinds DELIBERATELY excluded from history — declared, not silent (the coverage gate accepts these).
 # reaction = L3 emotional-opinion rows; opinions are NPC voice, not world history (module docstring rule).
@@ -53,7 +57,8 @@ _TOPIC_MAP = {"battle": "Military", "war": "Military", "conflict": "Military", "
               "contract_paid": "Economic", "contract_failed": "Military",
               "contractor_underway": "Military",
               "build_decided": "Military", "build_placed": "Economic",
-              "peace": "Political"}
+              "peace": "Political", "hull_launched": "Military",
+              "persuasion": "Political"}
 
 
 def _parse_json_obj(raw: Any) -> dict:

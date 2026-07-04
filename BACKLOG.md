@@ -155,11 +155,84 @@ the failing check name / first trace line, not just "unreachable") logged below 
     /api/ops/build_decisions on the live save should produce the `AIC W2 build_place ... found=N` debuglog
     line = execution gate).
   - ~~W3~~ ✅ 2026-07-02 → ROADMAP #151 (build 12/12; supply demand from real yard needs, dual-surface).
-  - W4 `spec'd — next W slice`: observed fleet-census delta (upsert_fleet_strength fight-count RISE for a
-    faction with a placed order) completes the build_order — reserve converts to spend
-    (record_budget_spend), open force_requests for that role/size satisfied, narrator launch article
-    ("<faction> launches replacement <class> at <yard>"). Oracle: census rise → order completed + money
-    converted + request closed; no placed order → no effect.
+  - ~~W4 + W5~~ ✅ 2026-07-02 → ROADMAP #153 (build 17/17 · coverage 28/28 auto-verified hull_launched ·
+    panel browser-confirmed). **W1-W5 ALL BUILT.** Remaining W items: `war_industry_enabled` cadence flip
+    after the first LIVE placement is observed (organic force demand) · supply demand scaled by order size
+    (#151 pick) · galaxy topology (W-adjacent).
+- **B — BLUEPRINT COMPLETION (the final 25% — spec'd 2026-07-02 from the §27 gap audit, ROADMAP #154).**
+  Source docs: X4_AI_Influence_Blueprint2.md §27 Definition of Done + the feasibility report. Audit verdict:
+  strategic half ~90% built+proven; person-first social half ~35%. Four chains, in value order (Ken's
+  benchmark first). Each chain follows the workflow; EXPERIENCE gates per ADR-G3.
+  - **D — WAR-BY-CONVERSATION (persuasion → validated relation/war shift).** Ken's own bar: "I talked a lord
+    into a war immediately" (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
+    models — the chat pipeline (npc_complete), the negotiation door (submit_negotiation_intent + agreements),
+    the ported dynamicwardiplomacy relation model, relations_sync, and the action whitelist. Never free-form.
+    - ~~D1~~ ✅ bridge 2026-07-04 → ROADMAP #155 (persuasion_selftest 12/12; refusals never reach the LLM;
+      DARK behind `persuasion_enabled`; manual door /api/ops/persuade). Chat wiring + tones → C2.
+    - D2 `spec'd` HOSTILITY ENVELOPE: bounded relation delta with per-faction caps, cooldowns, daily budget,
+      kill switch; DARK behind `persuasion_enabled` (default false). Scene-scale hostility first (a booster,
+      not instant total war); full war declaration only at the envelope's proven edge.
+    - D3 `spec'd` IN-GAME GATE (EXPERIENCE): Ken talks the Alliance rep toward war → relation visibly moves →
+      logbook + notification + narrator article. Flips ✅ only on Ken's screen.
+  - **C — CINEMATIC CONVERSATIONS (Mass Effect conversion — Ken 2026-07-04, FULL PUSH; source doc
+    MassEffectConversationX4Conversion.md).** ME's grammar (tone wheel → gated branches → consequences →
+    memory) + ME's cinema (staging, camera, voice). RECONCILE dividends: `suggest()` is ALREADY the ME wheel
+    (named so in code, RAG-grounded openers); relationships carry FOUR axes (trust/fear/resentment/debt) vs
+    ME's one — each tone plays a different axis; D1 persuade is the consequence engine; Player2 supplies TTS
+    (the doc's High-effort voice gap is largely SOLVED for us); the bridge IS the conversation manager the doc
+    wished for (its Lua-only assumption doesn't bind us — keep X4 thin per blueprint §6.1). Slices in order:
+    - ~~C1~~ ✅ bridge 2026-07-04 → ROADMAP #156 (17/17 first pass; tone→axis + backfire priced on ledger;
+      bribe CREDIT TRANSFER deliberately deferred to C2/C3 — needs UI confirmation per blueprint §10.5).
+    - C1b `spec'd` D20 CHECK LAYER — **HYBRID (Ken confirmed 2026-07-04): dice ONLY on persuade-class
+      stakes wedges; ordinary conversational wedges (the LLM-suggested contextual replies) NEVER roll.**
+      (behind `dice_checks_enabled` for cockpit A/B): DC = (1 − willingness) × 20; modifiers FROM THE LEDGER with provenance (trust=charm mod,
+      fear=intimidate mod, debt=bribe leverage, resentment=flat penalty). CONSTITUTION GUARDS: below a
+      willingness floor the check is LOCKED (shown impossible, not rollable — no nat-20 past the engine's
+      gates; band/eligibility never rollable); roll SEEDED from (save_id, conversation, ask) so quickload
+      never rerolls (DE pattern — retry means CHANGE THE SITUATION). Outcome tiers: crit = full step +
+      trust bonus · success = step · fail = refusal · crit-fail = backfire. Wheel wedges show live odds
+      (BG3 legibility). Dice decide degree, model performs, engine validates (ADR-001 intact).
+    - **C2 `spec'd` FULL-WHEEL CONVERSATION LOOP — THE CENTERPIECE (Ken re-scope 2026-07-04, screenshots on
+      record: our current comm-link is a SQUARE BOX with stacked rectangular buttons; the target is ME's
+      RADIAL — and Ken notes NATIVE X4 already ships a radial wheel).** HARD REQUIREMENT: the presentation
+      is a RADIAL WHEEL — options arrayed around a hub, NPC line above or at center, no square conversation
+      window, no button stack. Every turn: NPC line → 3-6 tone-tagged wedges (suggest() per-turn, grounded
+      in running conversation + willingness) → pick a wedge → NPC responds → NEW wheel. Free-text demoted to
+      one wedge ("say something else…"); persuasion wedges route through persuade(tone) with C1b odds shown.
+      - C2a `spec'd` RESEARCH FIRST (#149 catdat route): extract the NATIVE radial implementation (gamepad
+        interact wheel / HUD radial Lua in ui.cat) — is it reusable/moddable from our UIX addon, or do we
+        draw our own radial (kuertee UIX widget canvas)? Ground the wheel on Egosoft's own geometry before
+        inventing one. Deliverable: recipe note with file:line citations + a decided approach.
+      EXPERIENCE gate: Ken holds an entire conversation wheel-only, radial on screen.
+    - C3 `spec'd` DIALOGUE TREE STATE (serves C2): multi-turn conversation state in the BRIDGE (node/branch
+      per conversation_id; flags → whitelisted effects only). Interrupt prompts as timed ui events (ME2).
+    - C4-C6 `deferred polish` (de-prioritized by the same re-scope — wheel first, cinema later): C4 staging
+      (control lock, pacing, ducking) · C5 camera (RESEARCH FIRST via #149 catdat: how vanilla Timelines
+      stages scenes) · C6 voice (Player2 TTS, governor color class). None block C1-C3.
+  - **T — NAMED COMMAND CAST (blueprint §11 tiers + §5.9 death/succession).** RECONCILE: NO existing leader
+    registry — this is the one genuinely greenfield chain. The 35% social half lives here.
+    - T1 `spec'd` LEADER REGISTRY: leaders table (id, faction, tier, name, personality, bound_entity_id,
+      is_alive) + deterministic Tier-2 admiral generation bound to REAL XL hulls the fleet census already
+      tracks. Selftest: bind/rebind/orphan cases.
+    - T2 `spec'd` TIER-ROUTED CHAT: contacting a bound hull routes to its admiral persona (one Player2 NPC
+      per leader); tier gates LLM usage through the EXISTING governor classes (Tier 0 = canned, zero calls).
+    - T3 `spec'd` DEATH & SUCCESSION: kill-event ingest (already live for hostile_events) on a bound hull →
+      leader dies, successor generated with degraded morale memory, importance-5 world_event + narrator
+      obituary ("Admiral lost aboard <hull>"). Capital losses get narrative weight. EXPERIENCE gate: Ken
+      reads the obituary in the news.
+    - T4 `spec'd` TIER-0 CANNED LAYER: faction-flavored template responses for generic contacts — believability
+      at zero joules.
+  - **P — FACTION-TO-FACTION DIPLOMACY ROUNDS (§3.7 / Phase 12).** RECONCILE: EXTENDS seek_ceasefire (#124) +
+    create_or_update_agreement + the negotiation selftest surface. Scheduled slow round (piggyback the decision
+    cadence): two AI factions with live grievances exchange BOUNDED proposals (ceasefire / pact / tribute),
+    each side's Player2 persona choosing in-set from deterministic terms; outcomes land as agreements; narrator
+    reports the summit. War fatigue input = war_losses window (exists). Player is notified, may be named envoy
+    (bridge to D). DARK behind `diplomacy_rounds_enabled`.
+  - **S — SHIP-IT (Phase 13 packaging — grind, not risk).** Profiles = PRESETS over the already-runtime-tunable
+    governor + tier enables (Potato/Normal/High/Experimental per blueprint §19, incl. per-session joule budget);
+    first-launch status surface (§5.1 five readable states — watcher brief already computes most); install.md +
+    troubleshooting.md + disable-safely for a NORMAL user (no dev harness); DB backup note. Last before any
+    public release; blocked on nothing.
 - ~~G4a escort binding~~ ◐ SHIPPED 2026-07-02 → ROADMAP #93 (real freighter + objective.escort guidance +
   proximity-gated RML_Escort to the AO + loss→hostile_event; objective.custom null-string killed). In-game
   verify: accept an escort contract post-reload.

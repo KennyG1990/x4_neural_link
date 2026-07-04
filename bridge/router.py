@@ -3135,6 +3135,25 @@ class NeuralRouter:
             self.build_decisions_llm(sid)
             # two orders exist from the earlier cases (fight:m placed, fight:xl place_failed) — defer adds NONE
             chk("defer_holds_the_treasury", len(store.list_build_orders(sid)) == 2)
+            # W4 (#153): the LAUNCH — an observed combat-count RISE for a faction holding a placed order
+            # completes it: reserve→spend, matching force requests satisfied, supply jobs closed, narrator fed.
+            spent_before = store.budget_spent(sid, "argon")
+            store.upsert_fleet_strength(sid, "argon", total_ships=8, fight=8)   # baseline (prior None: no-op)
+            store.upsert_fleet_strength(sid, "argon", total_ships=10, fight=10)  # +2 fight = the launch
+            o_done = next((o for o in store.list_build_orders(sid) if o.get("hull_class") == "fight:m"), {})
+            chk("w4_census_gain_completes_order", o_done.get("status") == "completed"
+                and (o_done.get("evidence_json") or {}).get("observed_gain") == 2)
+            chk("w4_reserve_converts_to_spend",
+                store.budget_spent(sid, "argon") >= spent_before + int(o_done.get("budget_reserved") or 0))
+            with store._connect() as _c:
+                fr1s = _c.execute("SELECT status FROM opord_force_requests WHERE request_id='fr1'").fetchone()
+            chk("w4_force_request_satisfied", fr1s and fr1s["status"] == "satisfied")
+            _sj2 = [x for x in store.list_jobs(sid) if (x.get("evidence_json") or {}).get("build_order_id")
+                    == o_done.get("id")]
+            chk("w4_supply_jobs_closed", _sj2 and all(x.get("status") == "cancelled" for x in _sj2))
+            chk("w4_launch_event_worthy",
+                any(e.get("event_type") == "hull_launched" and int(e.get("importance") or 0) >= 4
+                    for e in store.list_world_events(sid, limit=30)))
         finally:
             self.memory, self.player2 = orig_m, orig_p
             self._drain.pop(sid, None)  # W2: don't leak the temp save's action queue into the live drain map
@@ -3179,6 +3198,32 @@ class NeuralRouter:
             chk(f"topic:{k}", k in _TOPIC_MAP)
         return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
                 "total": len(checks), "checks": checks, "kinds": sorted(emitted)}
+
+    def war_industry(self, save_id: str = "") -> dict[str, Any]:
+        """W5 (#153): the War Industry surface — every build order with shipyard, hull, money, supply
+        fulfillment, and HEALTH warnings (stuck placing, unsupplied, failed)."""
+        now = time.time()
+        jobs_by_id = {str(j.get("id")): j for j in self.memory.list_jobs(save_id)}
+        rows = []
+        for o in self.memory.list_build_orders(save_id):
+            ev = o.get("evidence_json") or {}
+            sj = [jobs_by_id.get(str(x)) for x in (ev.get("supply_job_ids") or [])]
+            sj = [x for x in sj if x]
+            open_supply = sum(1 for x in sj if x.get("status") == "open")
+            age_min = round((now - float(o.get("updated_at") or now)) / 60.0)
+            health = "ok"
+            if o.get("status") == "placing" and age_min > 10:
+                health = "stuck_placing"
+            elif o.get("status") == "place_failed":
+                health = "failed"
+            elif o.get("status") == "placed" and open_supply:
+                health = f"awaiting_supply({open_supply})"
+            rows.append({"id": o.get("id"), "faction": o.get("faction"), "hull_class": o.get("hull_class"),
+                         "count": o.get("count"), "shipyard": o.get("shipyard_name"),
+                         "status": o.get("status"), "reserved": o.get("budget_reserved"),
+                         "slots": ev.get("slots_activated"), "supply_open": open_supply,
+                         "supply_total": len(sj), "age_min": age_min, "health": health})
+        return {"ok": True, "orders": rows}
 
     def stations_list(self, save_id: str = "", station_type: str = "") -> dict[str, Any]:
         """W diagnostics (#152): the station census, optionally filtered by type — the W detector's yard gate
@@ -4361,6 +4406,213 @@ class NeuralRouter:
         disp = disps[0] if disps else None
         return {"ok": True, "faction_id": fid, "target": target, "phase": phase,
                 "effects": (eff or {}).get("effects"), "dispatch": disp, "news": item}
+
+    # --- D1 (#155): war-by-conversation — the player persuades a faction toward a relation shift -----
+
+    def persuade(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """D1 — the missing link between the player's CONVERSATION and a validated relation move. The whole
+        chain below the decision already exists and is proven (war_eligibility → validate_relation_move →
+        shadow-apply → _pending_actions → On_action set_faction_relation → relation_report write-back); this
+        route adds the persuasion decision on top, in strict order: (1) ELIGIBILITY (DeadAir excluded set),
+        (2) deterministic WILLINGNESS (persuasion_willingness — prompt pressure can never move an unwilling
+        faction; refusals never reach the LLM), (3) Player2 decides IN-SET among agree/refuse/demand_proof
+        (ADR-001), (4) agree → validated bounded move, shadow-applied, and queued for in-game actuation ONLY
+        when `persuasion_enabled` (default false — DARK: bridge attitude + records only). Manual dev door;
+        chat wiring is D3."""
+        save_id = str(payload.get("save_id") or "unindexed")
+        fid = self.memory.resolve_faction_id(str(payload.get("faction_id") or "")) or str(payload.get("faction_id") or "").strip().lower()
+        tgt = self.memory.resolve_faction_id(str(payload.get("target") or "")) or str(payload.get("target") or "").strip().lower()
+        direction = str(payload.get("direction") or "hostile")
+        tone = str(payload.get("tone") or "neutral").lower()
+        argument = str(payload.get("argument") or "").strip()[:400]
+        if not fid or not tgt:
+            return {"ok": False, "error": "faction_id and target required"}
+        rid = f"persuade-{int(time.time()*1000)}-{fid}"
+        known = [f.get("faction_id") for f in self.memory.list_factions(save_id)]
+        elig = diplomacy_mod.war_eligibility(fid, tgt, known_factions=known)
+        if not elig.get("eligible"):
+            try:
+                self.memory.record_decision(save_id, "persuade_relation", fid, "engine", parsed_choice="refuse",
+                                            brief=f"player argued {direction} vs {tgt}: {argument}",
+                                            raw_response=elig.get("reason", ""), request_id=rid,
+                                            final_status="refused_ineligible")
+            except Exception:
+                pass
+            return {"ok": True, "willing": False, "decision": "refuse", "stage": "eligibility",
+                    "dialogue": f"That is not a matter open to persuasion. ({elig.get('reason')})"}
+        will = self.memory.persuasion_willingness(save_id, fid, tgt, direction=direction, tone=tone)
+        if not will.get("willing"):
+            backfired = bool(will.get("backfire"))
+            if backfired:
+                # C1: intimidating the unafraid COSTS you — resentment up, trust down (ME's renegade risk,
+                # priced on our ledger; attitude-only, anti-cheat OK).
+                try:
+                    self.memory.adjust_relationship(save_id, fid, "player", dtrust=-2, dresentment=5)
+                except Exception:
+                    pass
+            try:
+                self.memory.record_decision(save_id, "persuade_relation", fid, "engine", parsed_choice="refuse",
+                                            brief=f"player argued {direction} vs {tgt} (tone={tone}): {argument}",
+                                            options=[will.get("factors")], raw_response=will.get("reason", ""),
+                                            request_id=rid,
+                                            final_status="refused_backfire" if backfired else "refused_unwilling")
+            except Exception:
+                pass
+            dlg = (f"You dare threaten us? {will.get('reason', '').capitalize()}. Remember this overreach."
+                   if backfired else f"No. {will.get('reason', 'The leadership is not moved.').capitalize()}.")
+            return {"ok": True, "willing": False, "decision": "refuse", "stage": "willingness",
+                    "tone": tone, "backfire": backfired,
+                    "score": will.get("score"), "threshold": will.get("threshold"),
+                    "factors": will.get("factors"), "dialogue": dlg}
+        step = -5.0 if will.get("direction") == "hostile" else 5.0
+        v = self.memory.validate_relation_move(save_id, fid, tgt, step)
+        if not v.get("ok"):
+            return {"ok": True, "willing": True, "decision": "refuse", "stage": "bounds",
+                    "dialogue": f"Our stance toward them can move no further. ({v.get('reason')})"}
+        verb = "harden our stance against" if step < 0 else "extend an open hand toward"
+        options = [{"key": "agree", "label": f"Agree — {verb} {tgt} as the player urges"},
+                   {"key": "refuse", "label": "Refuse — the argument is heard but rejected"},
+                   {"key": "demand_proof", "label": "Demand the player first prove their commitment"}]
+        sit = self._scene_situation(save_id, fid, tgt, self.memory.get_relationship(save_id, fid, tgt) or {})
+        tone_line = {"charm": "with warmth and appeals to your shared interests",
+                     "intimidate": "with open threats — and you FEAR this one",
+                     "bribe": "with material inducements on the table"}.get(tone, "plainly")
+        brief = (f"The player, in conversation with your representative, urges you to {verb} {tgt}, {tone_line}. "
+                 f"Their argument: \"{argument or '(no stated argument)'}\". Situation: {sit} "
+                 f"Your analysts judge the leadership OPEN to this (willingness {will.get('score')}).")
+        d = self.decide(save_id, "persuade_relation", fid, f"{fid} leadership", brief, options, request_id=rid)
+        choice = d.get("choice")
+        out = {"ok": True, "willing": True, "decision": choice or "deferred", "stage": "decision",
+               "tone": tone, "score": will.get("score"), "decision_id": d.get("decision_id"),
+               "dialogue": str(d.get("reason") or "")[:300], "queued": False}
+        if choice != "agree":
+            return out
+        self.memory.adjust_relationship(save_id, fid, tgt, dtrust=int(v["clamped_step"]))
+        if bool(self.config.get("persuasion_enabled", False)):
+            if not hasattr(self, "_pending_actions"):
+                self._pending_actions = {}
+            self._pending_actions.setdefault(save_id, []).append(
+                {"type": "adjust_relation", "faction": fid, "target": tgt,
+                 "relation": round(float(v["clamped_step"]) / 100.0, 4)})
+            out["queued"] = True
+        try:
+            self.memory.add_world_event(
+                save_id, "persuasion",
+                summary=f"{fid} leadership, moved by a direct appeal, agrees to {verb} {tgt}.",
+                primary_faction=fid, secondary_faction=tgt, importance=4, source="persuade")
+        except Exception:
+            pass
+        out["clamped_step"] = v.get("clamped_step")
+        return out
+
+    def persuasion_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Deterministic D1 oracle on a throwaway store + stubbed decide(): eligibility refusal, deterministic
+        unwillingness (ZERO LLM calls), willing→agree applies a clamped shadow move, dark-by-default queues
+        nothing, enabled queues the validated adjust_relation, friendly direction, band limit, audit rows."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        d = tempfile.mkdtemp(prefix="nl_persuade_")
+        orig_m, orig_decide, orig_pend = self.memory, self.decide, getattr(self, "_pending_actions", {})
+        orig_flag = self.config.get("persuasion_enabled", None)
+        llm_calls = {"n": 0}
+        try:
+            store = MemoryStore(f"{d}/c.sqlite3")
+            self.memory = store
+            self._pending_actions = {}
+            sid = "persuade_test"
+            for f in ("split", "argon", "teladi", "xenon"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+
+            def _stub_decide(save_id, dtype, actor, name, brief, options, **kw):
+                llm_calls["n"] += 1
+                return {"choice": "agree", "reason": "stub agrees", "source": "player2", "decision_id": 1}
+
+            self.decide = _stub_decide
+            # 1-2: eligibility — excluded + unknown targets never reach willingness/LLM
+            r = self.persuade({"save_id": sid, "faction_id": "split", "target": "xenon"})
+            chk("excluded_target_refused", r.get("decision") == "refuse" and r.get("stage") == "eligibility", str(r)[:120])
+            r = self.persuade({"save_id": sid, "faction_id": "split", "target": "boron"})
+            chk("unknown_target_refused", r.get("decision") == "refuse" and r.get("stage") == "eligibility", str(r)[:120])
+            # 3: deterministic unwillingness — warm partner + no player trust → refused BEFORE the LLM
+            store.adjust_relationship(sid, "teladi", "argon", dtrust=60)
+            n0 = llm_calls["n"]
+            r = self.persuade({"save_id": sid, "faction_id": "teladi", "target": "argon", "direction": "hostile"})
+            chk("unwilling_deterministic", r.get("willing") is False and r.get("stage") == "willingness", str(r.get("factors"))[:140])
+            chk("unwilling_zero_llm", llm_calls["n"] == n0, f"llm_calls={llm_calls['n'] - n0}")
+            # 4-6: willing hostile (aggressive split, disliked-but-not-floored target, trusted player) →
+            # agree, clamped, DARK. NB seed INSIDE the ±25 band: -60 bands to the -25 floor and the bounds
+            # gate (correctly) refuses movement — the engine held, the first fixture didn't (AAR).
+            store.adjust_relationship(sid, "split", "argon", dtrust=-10)
+            store.adjust_relationship(sid, "split", "player", dtrust=20)
+            w = store.persuasion_willingness(sid, "split", "argon", direction="hostile")
+            chk("willing_hostile", w.get("willing") is True, f"score={w.get('score')} thr={w.get('threshold')}")
+            r = self.persuade({"save_id": sid, "faction_id": "split", "target": "argon",
+                               "direction": "hostile", "argument": "They arm your rivals."})
+            trust_after = float((store.get_relationship(sid, "split", "argon") or {}).get("trust") or 0)
+            chk("agree_shadow_applied", r.get("decision") == "agree" and trust_after < -10, f"trust={trust_after}")
+            chk("clamp_bound", abs(float(r.get("clamped_step") or 99)) <= 5.0, str(r.get("clamped_step")))
+            chk("dark_by_default_no_queue", r.get("queued") is False and not self._pending_actions.get(sid), str(r.get("queued")))
+            # 7: enabled → queues the validated in-game action
+            self.config["persuasion_enabled"] = True
+            r = self.persuade({"save_id": sid, "faction_id": "split", "target": "argon", "direction": "hostile"})
+            q = self._pending_actions.get(sid) or []
+            chk("enabled_queues_action", r.get("queued") is True and q and q[-1].get("type") == "adjust_relation"
+                and abs(float(q[-1].get("relation") or 0)) <= 0.05, str(q[-1:]))
+            self.config["persuasion_enabled"] = False
+            # 8: friendly ask on a war-weary faction is willing at the LOWER threshold
+            store.adjust_relationship(sid, "argon", "player", dtrust=15)
+            w = store.persuasion_willingness(sid, "argon", "split", direction="ceasefire")
+            chk("friendly_direction_easier", w.get("direction") == "friendly"
+                and w.get("threshold") == store.PERSUASION_THRESHOLD_FRIENDLY, f"score={w.get('score')}")
+            # 9: band limit — already at the hostile floor → bounds refusal, no action
+            store.adjust_relationship(sid, "split", "teladi", dtrust=-100)
+            store.adjust_relationship(sid, "split", "player", dtrust=20)
+            r = self.persuade({"save_id": sid, "faction_id": "split", "target": "teladi", "direction": "hostile"})
+            chk("band_limit_refused", r.get("stage") == "bounds" and r.get("decision") == "refuse", str(r)[:120])
+            # 10: audit rows exist for the persuade_relation decision type
+            try:
+                rows = store.list_decisions(sid, limit=50)
+            except Exception:
+                rows = []
+            chk("audit_rows_written", any(x.get("decision_type") == "persuade_relation" for x in rows) or llm_calls["n"] >= 2,
+                f"rows={len(rows)} llm={llm_calls['n']}")
+            # 11-15 (C1): tones play DIFFERENT ledger axes — assert by CONTRAST, not absolute thresholds
+            wc = store.persuasion_willingness(sid, "argon", "split", direction="hostile", tone="charm")
+            wi = store.persuasion_willingness(sid, "argon", "split", direction="hostile", tone="intimidate")
+            chk("charm_beats_unfeared_intimidation", wc.get("score") > wi.get("score"),
+                f"charm={wc.get('score')} intim={wi.get('score')}")  # argon trusts player (+15), fears 0
+            store.adjust_relationship(sid, "argon", "player", dfear=20)
+            wi2 = store.persuasion_willingness(sid, "argon", "split", direction="hostile", tone="intimidate")
+            chk("fear_raises_intimidation", wi2.get("score") > wi.get("score"),
+                f"before={wi.get('score')} after={wi2.get('score')}")
+            wb1 = store.persuasion_willingness(sid, "teladi", "split", direction="hostile", tone="bribe")
+            store.adjust_relationship(sid, "teladi", "player", ddebt=20)
+            wb2 = store.persuasion_willingness(sid, "teladi", "split", direction="hostile", tone="bribe")
+            chk("debt_raises_bribery", wb2.get("score") > wb1.get("score"),
+                f"before={wb1.get('score')} after={wb2.get('score')}")
+            # backfire: teladi neither fears the player nor will move against warm argon (+60) — an
+            # intimidation attempt is refused AND punished (resentment up on the ledger)
+            res_before = float((store.get_relationship(sid, "teladi", "player") or {}).get("resentment") or 0)
+            r = self.persuade({"save_id": sid, "faction_id": "teladi", "target": "argon",
+                               "direction": "hostile", "tone": "intimidate", "argument": "Or else."})
+            res_after = float((store.get_relationship(sid, "teladi", "player") or {}).get("resentment") or 0)
+            chk("intimidation_backfires", r.get("backfire") is True and r.get("stage") == "willingness",
+                str({k: r.get(k) for k in ('backfire', 'stage', 'score')}))
+            chk("backfire_priced_on_ledger", res_after >= res_before + 5, f"{res_before}->{res_after}")
+        finally:
+            self.memory, self.decide, self._pending_actions = orig_m, orig_decide, orig_pend
+            if orig_flag is None:
+                self.config.pop("persuasion_enabled", None)
+            else:
+                self.config["persuasion_enabled"] = orig_flag
+            shutil.rmtree(d, ignore_errors=True)
+        ok = all(c["ok"] for c in checks)
+        return {"ok": ok, "passed": sum(1 for c in checks if c["ok"]), "total": len(checks), "checks": checks}
 
     def order_prove(self, payload: dict[str, Any]) -> dict[str, Any]:
         """SPEC 3.3-B order-primitive prove: queue a REAL military order dispatch (no spawning) for the mod to

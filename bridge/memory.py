@@ -3327,6 +3327,98 @@ class MemoryStore:
             return {"ok": False, "clamped_step": 0.0, "result": result, "reason": "at diplomatic band limit (±25)"}
         return {"ok": True, "clamped_step": clamped, "result": result, "reason": "ok"}
 
+    # --- D1 (#155): deterministic persuasion-willingness engine -------------------------------------
+    PERSUASION_THRESHOLD_HOSTILE = 0.60   # pushing a faction TOWARD hostility is deliberately harder
+    PERSUASION_THRESHOLD_FRIENDLY = 0.45  # warming / ceasefire asks are easier
+    PERSUASION_FATIGUE_WINDOW_S = 7200.0  # war-fatigue lookback (same 2h window the W1 detector uses)
+
+    def persuasion_willingness(self, save_id: str, faction_id: str, target: str,
+                               direction: str = "hostile", arguer: str = "player",
+                               tone: str = "neutral") -> dict:
+        """D1 — CAN the player's argument even land? Computed DETERMINISTICALLY from the live substrate BEFORE
+        any LLM sees the request, so prompt pressure can never talk an unwilling faction into war (prose ≠ state;
+        the engine decides willingness, Player2 only chooses AMONG willing outcomes). Factors, all observed:
+        persona bias (aggression for hostile asks, diplomacy for friendly), current banded stance toward the
+        target (hating them already = easy to push further; warm partners resist), trust toward the ARGUER
+        (a trusted player is heard; a distrusted one is noise), war fatigue (recent losses as VICTIM dampen
+        appetite for NEW hostility and raise appetite for peace), and treasury health (broke factions don't
+        want new wars — and do want ceasefires). Returns {willing, score, threshold, factors, reason}."""
+        fid = str(faction_id or "").strip().lower()
+        tgt = str(target or "").strip().lower()
+        direction = "friendly" if str(direction or "").lower() in ("friendly", "ceasefire", "peace", "warm") else "hostile"
+        aggr, econ, risk, dipl, _goal = self.FACTION_PERSONA.get(fid, self.FACTION_PERSONA_DEFAULT)
+        persona_term = float(aggr) if direction == "hostile" else float(dipl)
+        # Banded stance toward the target (±25 diplomatic band, like validate_relation_move — never raw ±100).
+        cur = float((self.get_relationship(save_id, fid, tgt) or {}).get("trust") or 0)
+        cur = max(-25.0, min(25.0, cur))
+        # hostile: cur=-25 → 1.0 (eager), cur=+25 → 0.0 (unthinkable). friendly: mirrored.
+        stance_term = (25.0 - cur) / 50.0 if direction == "hostile" else (25.0 + cur) / 50.0
+        # C1 (#156): the TONE picks which ledger axis is the player's leverage (ME conversion — four axes
+        # beat ME's one meter): charm/neutral→trust · intimidate→fear (resentment stiffens the spine;
+        # coercing the unafraid risks BACKFIRE) · bribe→debt + the faction's profit-mindedness.
+        tone = str(tone or "neutral").lower()
+        if tone not in ("charm", "intimidate", "bribe", "neutral"):
+            tone = "neutral"
+        rel_arg = self.get_relationship(save_id, fid, arguer) or {}
+        arg_trust = max(-25.0, min(25.0, float(rel_arg.get("trust") or 0)))
+        arg_fear = max(0.0, min(25.0, float(rel_arg.get("fear") or 0)))
+        arg_resent = max(0.0, min(25.0, float(rel_arg.get("resentment") or 0)))
+        arg_debt = max(0.0, min(25.0, float(rel_arg.get("debt") or 0)))
+        backfire_risk = False
+        if tone == "intimidate":
+            arguer_term = (arg_fear / 25.0) * (1.0 - arg_resent / 50.0)
+            backfire_risk = (arg_fear / 25.0) < 0.2
+        elif tone == "bribe":
+            arguer_term = 0.5 * (arg_debt / 25.0) + 0.5 * float(econ)
+        else:  # charm / neutral — credibility is trust
+            arguer_term = (25.0 + arg_trust) / 50.0
+        # War fatigue: observed recent losses where THIS faction was the victim (fields per recognize_threats).
+        losses = 0.0
+        try:
+            for e in self.list_hostile_events(save_id, window_s=self.PERSUASION_FATIGUE_WINDOW_S, limit=500):
+                if str(e.get("victim_faction") or "") == fid:
+                    losses += max(1.0, float(e.get("magnitude") or 0))
+        except Exception:
+            pass
+        fatigue_term = min(1.0, losses / 20.0)  # 20+ magnitude of losses in-window = fully war-weary
+        try:
+            cap = float(self.budget_capacity(save_id, fid) or 0)
+            avail = float(self.budget_available(save_id, fid) or 0)
+            health_term = max(0.0, min(1.0, avail / cap)) if cap > 0 else 0.5
+        except Exception:
+            health_term = 0.5
+        # Bribes read treasury the other way: a POOR faction is the more receptive one.
+        eff_health = (1.0 - health_term) if tone == "bribe" else health_term
+        if direction == "hostile":
+            score = (0.30 * persona_term + 0.25 * stance_term + 0.20 * arguer_term
+                     + 0.15 * eff_health + 0.10 * (1.0 - fatigue_term))
+            threshold = self.PERSUASION_THRESHOLD_HOSTILE
+        else:
+            score = (0.30 * persona_term + 0.25 * stance_term + 0.20 * arguer_term
+                     + 0.15 * fatigue_term + 0.10 * (1.0 - eff_health))
+            threshold = self.PERSUASION_THRESHOLD_FRIENDLY
+        score = round(max(0.0, min(1.0, score)), 4)
+        factors = {"persona": round(persona_term, 3), "stance": round(stance_term, 3),
+                   "leverage": round(arguer_term, 3), "fatigue": round(fatigue_term, 3),
+                   "treasury_health": round(health_term, 3), "banded_stance_toward_target": cur}
+        willing = score >= threshold
+        if willing:
+            reason = "the leadership is open to the argument"
+        else:
+            scored = {k: v for k, v in factors.items() if k != "banded_stance_toward_target"}
+            worst = min(scored, key=lambda k: scored[k])
+            lev_reason = {"intimidate": "they do not fear the one demanding",
+                          "bribe": "the offered leverage is worthless to them"}.get(
+                tone, "they do not trust the one asking")
+            reason = {"persona": "it runs against the faction's temperament",
+                      "stance": "their current standing with the target forbids it",
+                      "leverage": lev_reason,
+                      "fatigue": "war-weariness leaves no appetite for it",
+                      "treasury_health": "the treasury cannot bear it"}.get(worst, "the argument does not land")
+        return {"willing": willing, "score": score, "threshold": threshold,
+                "direction": direction, "tone": tone, "backfire": bool(backfire_risk and not willing),
+                "factors": factors, "reason": reason}
+
     def faction_doctrine_brief(self, save_id: str, faction_id: str) -> str:
         """#53 — a compact Worldview line for the faction ACTOR in any decision (decide / decide_actions), composed
         from the SAME canon source NPC chat uses: FACTION_PERSONA (aggr/econ/risk/dipl + goal) → trait adjectives,
@@ -6779,8 +6871,10 @@ class MemoryStore:
             # losses nets to ~0 — correct for a "how hard is this faction being ground down" pressure signal.
             prior = conn.execute("SELECT fight FROM fleet_strength WHERE save_id=? AND faction_id=?",
                                  (save_id, faction_id)).fetchone()
+            fight_gain = 0
             if prior is not None:
                 fight_drop = max(0, int(prior["fight"] or 0) - vals["fight"])
+                fight_gain = max(0, vals["fight"] - int(prior["fight"] or 0))  # W4 (#153): launches sensor
             conn.execute("""
                 INSERT INTO fleet_strength (save_id, faction_id, total_ships, fight, trade,
                     mine, build, other, capitals, updated_at)
@@ -6796,7 +6890,60 @@ class MemoryStore:
         # Threshold >=2 ignores single-ship reclassification/rounding noise between snapshots.
         if fight_drop >= 2:
             self.record_loss(save_id, faction_id, float(fight_drop), kind="combat")
+        # W4 (#153): the LAUNCH sensor — a combat-count RISE for a faction holding a PLACED build order is
+        # the observed completion (the same omniscient census the loss sensor trusts). Attribution caveat
+        # (documented, honest): the gain could include organic vanilla builds — but the activated job slots
+        # ARE part of the faction's build queue, and a hull is a hull; v1 completes the OLDEST placed order
+        # per gain event. Outside the lock (completion takes locks of its own).
+        if fight_gain >= 1:
+            try:
+                self._complete_builds_on_census(save_id, faction_id, fight_gain)
+            except Exception:
+                pass
         return {"faction_id": faction_id, **vals}
+
+    def _complete_builds_on_census(self, save_id: str, faction_id: str, gain: int) -> Optional[dict]:
+        """W4 (#153): close the war-industry circle on OBSERVED evidence — oldest placed order completes:
+        reserve CONVERTS to spend (reserve released by status exclusion + the same credits recorded spent),
+        matching open force_requests are satisfied (up to order count), linked supply jobs close, and the
+        narrator gets the launch. Returns the completion record or None if no placed order."""
+        with self._connect() as conn:
+            self._ensure_build_orders(conn)
+            row = conn.execute("SELECT * FROM build_orders WHERE save_id=? AND faction=? AND status='placed' "
+                               "ORDER BY created_at ASC LIMIT 1", (save_id, faction_id)).fetchone()
+        if not row:
+            return None
+        order = self._decode_op_row(row)
+        now = time.time()
+        ev = order.get("evidence_json") or {}
+        ev["completed_at"] = now
+        ev["observed_gain"] = int(gain)
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE build_orders SET status='completed', evidence_json=?, updated_at=? "
+                         "WHERE id=?", (json.dumps(ev), now, order.get("id")))
+            # satisfy open force requests for this faction+role+size, up to the order's hull count
+            role, _, size = str(order.get("hull_class") or "fight:m").partition(":")
+            remaining = max(1, int(order.get("count") or 1))
+            for fr in conn.execute("SELECT request_id, quantity FROM opord_force_requests WHERE save_id=? "
+                                   "AND faction=? AND ship_role=? AND ship_size=? AND status='open' "
+                                   "ORDER BY created_at ASC", (save_id, faction_id, role, size)).fetchall():
+                if remaining <= 0:
+                    break
+                conn.execute("UPDATE opord_force_requests SET status='satisfied', last_escalated_at=? "
+                             "WHERE request_id=?", (now, fr["request_id"]))
+                remaining -= int(fr["quantity"] or 1)
+            # linked supply jobs: construction is over — close what's still open
+            for jid in (ev.get("supply_job_ids") or []):
+                conn.execute("UPDATE market_jobs SET status='cancelled', updated_at=? WHERE id=? AND "
+                             "status='open'", (now, jid))
+            conn.commit()
+        # money: reserve → spend (the reserve stopped counting via status exclusion; record the real debit)
+        self.record_budget_spend(save_id, faction_id, float(order.get("budget_reserved") or 0))
+        self.add_world_event(save_id, "hull_launched",
+                             f"{faction_id} launches replacement {order.get('hull_class')} hull(s) from "
+                             f"{order.get('shipyard_name') or 'their shipyard'} — fleet strength restored.",
+                             primary_faction=faction_id, importance=4)
+        return {"ok": True, "id": order.get("id"), "status": "completed"}
 
     def record_llm_call(self, source: str = "") -> None:
         """#129: OUR side of the Player2 billing meter — a persistent per-day×source call ledger written at the

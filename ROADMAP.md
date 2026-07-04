@@ -1,5 +1,76 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #156 🎭 C1 — TONE ENGINE: charm/intimidate/bribe over the four-axis ledger + backfire — ✅ bridge 2026-07-04
+- **The ME conversion's first working piece:** `persuasion_willingness` gains `tone` — the tone picks WHICH
+  ledger axis is the player's leverage. Charm/neutral reads TRUST; intimidate reads FEAR (dampened by
+  resentment — coercing the resentful invites defiance) with **BACKFIRE when they don't fear you** (refused
+  + resentment +5 / trust −2, priced on the ledger, attitude-only); bribe reads DEBT blended with the
+  faction's profit-mindedness, and flips the treasury factor (POOR factions are the receptive ones).
+  `persuade` carries tone end-to-end (willingness → decide() brief → records → response); GET door takes
+  `&tone=`. Hybrid doctrine locked per Ken: dice/tones live ONLY on stakes wedges — ordinary conversational
+  wheel replies never roll (C1b spec).
+- **VALIDATED (cited):** persuasion_selftest **17/17 first pass** — tone checks assert by CONTRAST, not
+  absolute thresholds (charm > unfeared intimidation on the same pair · +fear raises intimidation · +debt
+  raises bribery · backfire flag + ledger price both verified) · full wall green (budget 13/13 · route 12/12
+  · narrator 30/30 · contractor 21/21 · build 17/17 · offers 19/19). Next: C1b seeded d20 layer → C2
+  full-wheel loop (Ken's centerpiece).
+
+### #155 🗣 D1 — WAR-BY-CONVERSATION CORE: deterministic willingness + persuade route — ✅ bridge 2026-07-04
+- **The missing link built, nothing else:** reconcile proved the entire chain below the decision already
+  existed and was live-proven (war_eligibility — written FOR chat→relation · validate_relation_move ·
+  _pending_actions → On_action set_faction_relation → relation_report write-back). D1 adds only:
+  `memory.persuasion_willingness` (deterministic, from persona bias / banded stance / arguer trust / war
+  fatigue from observed losses / treasury health — hostile threshold 0.60 > friendly 0.45) and
+  `router.persuade` (eligibility → willingness → decide() in-set agree/refuse/demand_proof → validated
+  bounded move, shadow-applied; queued for in-game actuation ONLY under `persuasion_enabled`, default FALSE).
+  **Prompt pressure cannot move an unwilling faction: refusals never reach the LLM** (prose ≠ state, enforced
+  by ordering). Narrator kind `persuasion` registered (Political, importance 4).
+- **VALIDATED (cited):** persuasion_selftest **12/12** (eligibility ×2 · deterministic refusal with ZERO LLM
+  calls · willing→agree applies clamped ≤5 shadow move · dark-by-default queues nothing · enabled queues
+  adjust_relation ≤0.05 · friendly threshold · band-floor refusal · audit rows) · full regression wall green
+  (route 12/12 · budget 13/13 POST · narrator **30/30 — tripwire auto-verified the new kind** · contractor
+  21/21 · build 17/17 · offers 19/19). Routes: GET /api/ops/persuade (manual dev door) + persuasion_selftest.
+  ◐ remainder: chat wiring + tone = C2 (merged into the Mass Effect conversion chain, Ken's full-push call).
+- **Incidents:** stale-MOUNT-READ served a truncated memory.py to the sandbox compiler (host file intact —
+  verified via host Read; watcher compiled the real file fine). READ-side nuance of the #152 canon banked.
+  First selftest fixture seeded trust −60 (bands to the −25 floor) — the bounds gate correctly refused; the
+  engine held, the fixture was wrong. Fixed to −10; 12/12.
+
+### #154 📐 BLUEPRINT GAP AUDIT — the final 25% specced (B chains D/T/P/S) — ✅ audit 2026-07-02
+- Ken supplied the two founding docs (X4_AI_Influence_Blueprint2.md + the Bannerlord-feasibility report) and
+  asked "how close are we." Scored against Blueprint §27's eleven Definition-of-Done criteria: **8 ✅, 3 ◐ —
+  ~75% of the DoD, ~70% of the Bannerlord experience.** The feasibility report's 2025 prediction landed almost
+  exactly: strategic half (80% odds) is ~90% built and live-proven; person-first social half (35% odds) is
+  ~35%. NOTE: the N and W chains EXCEED both documents — neither dared spec NPCs that hire themselves onto
+  contracts or factions that rebuild real losses at real shipyards; ADR-003's action-generator pivot pushed
+  past the source material.
+- **Specced the remainder into BACKLOG as keystone B** (four chains, value order): **D** war-by-conversation
+  (persuasion → validated relation shift; Ken's Bannerlord benchmark; EXTENDS the negotiation door +
+  dynamicwardiplomacy relation model — reconcile found near-zero new models needed) · **T** named command
+  cast (Tier-2 admirals bound to real XL hulls + death/succession — the one genuinely greenfield chain) ·
+  **P** faction-to-faction diplomacy rounds (EXTENDS seek_ceasefire #124 + agreements) · **S** ship-it
+  packaging (profiles as governor presets, §5.1 status states, normal-user docs).
+- **VALIDATED:** doc-audit task (LIGHT lane) — criteria table delivered in-chat; reconcile grepped BACKLOG +
+  ROADMAP + wiki for prior spec (negotiation infra found and cited; no duplicate specs created).
+
+### #153 🏁 W4 + W5 — THE WAR-INDUSTRY CIRCLE CLOSES: launches sensed, panel live — ✅ bridge 2026-07-02
+- **W4, the launch sensor:** the SAME omniscient census that senses losses now senses GAINS — a combat-count
+  rise for a faction holding a placed order completes it on observed evidence: **reserve converts to spend**
+  (release-by-status + the real debit recorded), matching open force_requests flip **satisfied** (up to hull
+  count), linked supply jobs close, and the narrator receives `hull_launched` (importance 4). Attribution
+  caveat documented honestly: gains may include organic builds — but the activated job slots ARE the
+  faction's build queue, and the oldest placed order claims the launch. THE CIRCLE: losses → decision →
+  construction → supply → launch → fleet strength → the next OPORD has ships it didn't have.
+- **W5, the pane:** War Industry on the dashboard — per order: faction, hull, shipyard, status chip,
+  reserved credits, supply fulfillment (closed/total), age, and HEALTH (stuck_placing >10min ·
+  awaiting_supply(n) · failed) via `/api/war_industry`.
+- **VALIDATED (cited):** build_orders_selftest **17/17** live (census gain completes · reserve→spend ·
+  force_request satisfied · supply jobs closed · launch event worthy) · narrator_coverage **28/28** — the
+  #150 tripwire AUTO-verified hull_launched's registration the moment it was emitted (the mechanical gate
+  paying off in-flow) · full sweep green · **browser confirmation:** panel rendered, honest empty-state
+  ("the yards await real demand"). W status: **W1-W5 ALL BUILT** — the entire pipeline now waits on one
+  thing: a real fleet shortfall. `war_industry_enabled` cadence flip = after the first live placement is seen.
+
 ### #152 W live-arming: diagnostics routes, the macro-name yard fix — and a self-inflicted corruption the compile gate caught — 2026-07-02
 - **Post-restart live check of the W detector found two closed gates:** (1) `station_type` in the live census
   carries raw MACRO names ("station_xen_shipyard_base_01_macro") — the detector's equality match could NEVER
