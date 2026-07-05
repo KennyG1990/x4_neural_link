@@ -7,6 +7,60 @@
 > ⚠ AGENTS: never read-modify-write this (or any) file through the SANDBOX MOUNT — stale reads truncate content
 > (bit us twice 2026-07-01). Use the host file tools (Read/Edit/Write).
 
+## ✅ HZ-2 SHIPPED → ROADMAP #182 (2026-07-05). `_gated_completion` is the sole completion POST (count==1,
+## host-verified); wrapper/meter replica 6/6 + llm_gate_coverage_selftest 5/5 (RED if a new site appears). ◐ tail:
+## one live chat turn to confirm the refactored complete()/npc_complete() end-to-end when the bridge is up.
+## Minor follow-on (optional): npc_complete now builds full context before the gate, so a budget-exhausted turn
+## pays the context cost — add a cheap non-debiting pre-check for early-exit only if profiling shows it matters.
+
+## ◐ HZ-1 FIX SHIPPED → ROADMAP #181 (2026-07-05). Meter now a true ceiling: suggestions + per-turn summary +
+## RoleRAG classifier all debit `_llm_gate` (llm_meter_selftest 6/6). REMAINING (◐, needs server up): one LIVE
+## spend-count confirming a real chat turn debits 3, and that graceful-degradation-under-limit doesn't harm the
+## in-game experience. Re-open here only if the live count disagrees with the replica.
+
+## 🗺️ SYSTEMS ROADMAP — gap-analysis 2026-07-05 (full matrix: wiki/x4-neural-link/gap-analysis-systems.md)
+Tier order by LEVERAGE (finish strong core → events → diplomacy consequences → actions → character → orthogonal
+new subsystems LAST). Each is scoped to EXTEND existing infra (reconciled), not rebuild. Validate every unit with
+Forge/selftest + live bridge + in-game (ADR-G3).
+
+TIER 1 — FINISH THE CONVERSATIONAL CORE (highest leverage; mostly extend):
+- SYS-1 `spec'd` Dialogue event-awareness: NPCs proactively raise the most salient live world_event / fleet
+  movement in chat (briefing already carries them — make the NPC SURFACE them). Extend build_situation_briefing.
+- SYS-2 `spec'd` NPC INITIATIVE (docs 10+01): an NPC HAILS the player first when a salient event or relationship
+  threshold fires. Ride the existing event queue + LLM cadence gate. Validate: unsolicited in-game hail.
+- SYS-3 `spec'd` Trading-through-dialogue (01): NPC offers/barters wares + station modules in chat, priced by
+  relationship/persona. NEW — ground vs vanilla trade offer. Validate: a chat deal moves credits/ware in-game.
+- (M2 in-game VOICING confirm = Ken's eyeball; tracked in the M-chain task.)
+
+TIER 2 — LIGHT UP EVENTS (force-multiplies dialogue + diplomacy):
+- SYS-4 `spec'd` AI EVENT GENERATOR (02): mint multi-category world_events (political/military/economic/social/
+  mysterious/rumor) grounded in live faction/economy state, then ride the existing gossip spread (#175).
+  Budget-gated via _gated_completion. Validate: generated event → briefing → spreads NPC→NPC.
+- SYS-5 `spec'd` Event EVOLUTION (02/10): events update/resolve over the maintenance-tick cadence (vs fire-once) +
+  economic ripple. Extend decision_tick maintenance tier.
+
+TIER 3 — DIPLOMACY CONSEQUENCE LAYER (negotiation exists; execution doesn't):
+- SYS-6 `spec'd` Diplomacy ROUNDS (03; = blueprint P, spec'd #154): turn-taking faction moves with realistic
+  delays so politics unfold believably. Ride the strategic tick.
+- SYS-7 `spec'd` Consequence EXECUTION: wire negotiated agreement TYPES to REAL effects — recurring tribute
+  payment, lump-sum reparations transfer, alliance-shatter-on-war, sector-transfer record. Today they're
+  negotiated (score/accept) but move no credits/sectors.
+- SYS-8 `spec'd` Defection/splinter (03): a minor faction breaks from its parent + reintegration path.
+
+TIER 4 — HARDEN ACTIONS (09; mostly done):
+- SYS-9 `spec'd` Round out subordinate order set on the OPORD pipeline: attack-target, blockade/assault, raid,
+  create-fleet, return-to-player as DIALOGUE-issued orders. Validate: each dispatched via chat, seen in-game.
+
+TIER 5 — CHARACTER DEPTH (build on the memory substrate):
+- SYS-10 `spec'd` Loyalty & Bond (06): bond levels unlocking dialogue, NPC initiative-to-bond, formal-commitment,
+  culture-colored progression, decay — on the existing affection/loyalty/attraction columns.
+- SYS-11 `spec'd` Death History (08): narrator-driven life-story on hero death, gated at 50+ interactions (turn
+  counts already exist), polished display, opt-out. Reuses the narrator.
+
+TIER 6 — ORTHOGONAL NEW SUBSYSTEMS (LAST; large, in-game-heavy, share no core substrate):
+- SYS-12 `spec'd` Station Combat (07) — DEFER until the conversational core is polished + demoable.
+- SYS-13 `spec'd` Contagion (04) — DEFER to last; a self-contained survival subsystem, nearly a separate mod.
+
 ## ⚠ READ FIRST — quickload does NOT reload ui/*.lua. THE FAST PATH (Ken): in-game chat commands
 ## **/reloadui** (reloads Lua) and **/refreshmd** (reloads MD) — no restart, no F5/F9 needed. Confirm the
 ## resident Lua via the "LUAV=3" marker in the poll log before trusting offer/accept behavior.
@@ -212,6 +266,49 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - I6 `spec'd` GOSSIP PROPAGATION: claims spread via social-graph publicity + blueprint §13.5 delays
     (witnessed → same faction → allies → rumor), so a lie told on one station takes time to reach High
     Command — and mutates who believes what.
+- **CFG — TICK CONTROL PANEL / mod config menu (Ken 2026-07-05: "every tick we do should be adjustable").**
+  Reconcile 2026-07-05 found the tick inventory scattered across three layers — the spec unifies them.
+  Two prerequisites, then the menu.
+  - **THE TICK INVENTORY (grounded, 2026-07-05 — the set the panel must cover):**
+    - *MD/Lua in-game cadences (aic_contracts.xml / aic_uix.lua):* master **Poll_tick** heartbeat (Do_sync
+      ~15s — relations/OPORD/chat poll) · Registry_heal 10s · Orphan_check 60s · KeepAlive 1min ·
+      Escort_Telemetry 60s · Escort_Begin 5s · Recover_Claimed 10s.
+    - *Bridge governor (player2_client, runtime-tunable via /v1/llm/budget_set):* calls/min (6) · calls/hr
+      (90) · chat_reserve (2) · color/hr (20) · **autonomous_min_interval_s (150, #172)** · session budget ·
+      kill switch.
+    - *Bridge strategic/event cadences (mostly HARDCODED constants — the real work of this keystone is
+      promoting them to config-driven + runtime-tunable):* influence_step **factions-per-tick** (budget=2) ·
+      **LLM_NEWS_BUDGET** (2/tick) · **REACTION_BUDGET** · **DECAY_INTERVAL_S** (emotion decay) ·
+      event_flush_interval_s (12) · event_batch_size (25) · JOB_ORPHAN_TTL_S (3600) ·
+      PERSUASION_FATIGUE_WINDOW_S (7200) · persuade cooldown (600s) + daily cap (5) · SELF_AUTHORED_TTL (1800)
+      · hostile-event windows.
+    - *Feature flags (already config, belong in the menu):* persuasion_enabled · contractor_claims_enabled ·
+      war_industry_enabled · dice_checks_enabled · persuasion_min_interval.
+  - ~~CFG-1~~ ✅ 2026-07-05 → ROADMAP #176 (RECONCILE: strategic tick was already decoupled via the
+    daemon+tiered decision_tick; built the maintenance tier that DRIVES the I-chain sweeps on cadence +
+    made tier intervals config-tunable `tier_interval_<tier>_s`. dtick 8/8). Original spec below for ref:
+  - **CFG-1 (done) STRATEGIC-TICK DECOUPLE (prerequisite).** The strategic/LLM work rides the 15s
+    heartbeat today; "adjust the strategic tick" is meaningless until it has its OWN clock. Move the
+    autonomous strategic tick (influence_step: faction reviews, decisions, news, reactions) onto a
+    dedicated slow cadence (default 2-3 min, round-robin 1-2 factions/tick → galaxy cycles ~20-40 min,
+    matching X4's war/economy pace), with an EVENT-OVERRIDE tier (war declared / station destroyed /
+    player-relevant threshold fires immediately through the spend gate). Heartbeat stays 15s for cheap
+    deterministic drain/sync. See the priority hierarchy (unified spec §9).
+  - ~~CFG-2 + CFG-4~~ ✅ 2026-07-05 → ROADMAP #177 (CONFIG_REGISTRY + generic config_list/config_set +
+    GET /api/config + POST /v1/config/set, 6/6; CONFIG_PRESETS potato/normal/high/experimental +
+    config_apply_preset, 7/7). Config BACKEND complete; only CFG-3 (in-game menu UI) remains. Orig spec:
+  - **CFG-2 (done) UNIFIED CONFIG SURFACE (prerequisite).** Promote the hardcoded cadence constants to a
+    single config store with a GENERIC runtime setter (generalize /v1/llm/budget_set → /v1/config/set over
+    an allowlisted key set) + a GET /api/config that returns every adjustable tick with its value, default,
+    unit, and safe min/max. One selftest asserts every panel key round-trips (set→get) and clamps to bounds.
+  - **CFG-3 `spec'd` IN-GAME MENU (the deliverable).** A mod options menu — reuse the native gameoptions /
+    SirNukes Mod Support API config surface if it fits, else our own UIX menu — grouped by category
+    (LLM Spend · Strategic Cadence · Economy Sync · Memory/Decay · Contract Lifecycle · Feature Flags),
+    each row a slider/toggle bound to a CFG-2 key, pushed to the bridge live (and MD Poll_tick interval via
+    an MD var where the cadence is in-game). RESEARCH-first on the native config surface (like C2a).
+  - **CFG-4 `spec'd` PRESETS.** The blueprint §19 performance profiles (Potato/Normal/High/Experimental)
+    become named bundles over the CFG-2 keys — one click sets the whole tick profile. Bridges to S-chain
+    (ship-it packaging). Per-session joule budget preset per profile.
 - **WE — WORLD-EVENT ENRICHMENT (spec'd 2026-07-05 from Ken's World Event Update doc — a CONFIRMED live
   defect: world_events stores flattened prose w/ empty metadata; dashboard shows raw 110-char rows, not
   narrator articles). Extends unified-spec §9; R2 discipline (extend, never parallel). NEXT BUILDABLE

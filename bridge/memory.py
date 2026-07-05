@@ -103,6 +103,50 @@ def classify_text(text: str) -> str:
     return "smalltalk"
 
 
+# M1 (#171) — memory WORTHINESS + distillation. A durable fact records an EVENT / COMMITMENT / CLAIM —
+# NOT a question and not routine chatter. (Ken's live finding: "why are you at war?" was classifying as
+# category 'war'→core and being stored VERBATIM as a memory.)
+_INTERROGATIVE_LEAD = re.compile(
+    r"^\s*(what|why|how|when|where|who|which|whose|is|are|was|were|do|does|did|can|could|"
+    r"would|will|should|have|has|had|may|might|tell me|explain|describe)\b", re.I)
+_COMMIT_MARKER = re.compile(r"\b(i will|we will|i'?ll|we'?ll|i promise|i pledge|i swear|i vow|i agree|"
+                            r"you will|deal|done|agreed)\b", re.I)
+
+
+def is_question(text: str) -> bool:
+    """An inquiry, not a memory. Ends with '?', or interrogative-led WITHOUT a commitment ('will you'
+    is a question; 'I will' is a pledge)."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if t.endswith("?"):
+        return True
+    if _INTERROGATIVE_LEAD.match(t) and not _COMMIT_MARKER.search(t):
+        return True
+    return False
+
+
+def memory_worthy(text: str, category: str) -> bool:
+    """Gate: only genuine event/commitment/claim turns become durable facts — reject routine, questions,
+    and fragments. Fixes 'things that shouldn't be memories'."""
+    t = (text or "").strip()
+    if len(t) < 8:
+        return False
+    if category_tier(category) == "routine":
+        return False
+    if is_question(t):
+        return False
+    return True
+
+
+def distill_fact(text: str, role: str, category: str) -> str:
+    """Attribute + condense a turn into a MEMORY line (deterministic, no LLM). Speaker POV from the NPC's
+    side; condensed to the first sentence so a fact is a claim, not a verbatim slab. Fixes 'verbatim'."""
+    who = "The player told me" if str(role) == "user" else "I said"
+    first = re.split(r"(?<=[.!?])\s+", (text or "").strip())[0].strip()
+    return f"{who}: {first[:240]}"
+
+
 class MemoryStore:
     """SQLite-backed NPC memory with condensation + decay."""
 
@@ -3362,6 +3406,57 @@ class MemoryStore:
             pass
         return out
 
+    RUMOR_EXPOSURE_TTL_S = 1800.0   # a believed lie unborne-out for this long is EXPOSED (default 30 min)
+
+    def sweep_rumor_exposure(self, save_id: str, ttl_s: Optional[float] = None) -> dict:
+        """I4 (#173) — THE RECKONING. A believed rumor is a claim about reality; reality eventually judges
+        it. For each believed claim older than the exposure TTL: if the accused ACTUALLY attacked the
+        listener since the claim (a real hostile_event bears it out) → CONFIRMED, the player was a true
+        informant (trust bonus). If it was never substantiated → DISPROVEN: the listener's trust in the
+        player CRASHES, resentment rises, and the narrator writes the scandal. Lying is now a gamble."""
+        ttl = float(ttl_s if ttl_s is not None else self.RUMOR_EXPOSURE_TTL_S)
+        now = time.time()
+        confirmed = disproven = 0
+        with self._lock, self._connect() as c:
+            rows = c.execute("SELECT id, claimant, told_to, accused, outrage, created_at FROM rumor_claims "
+                             "WHERE save_id=? AND status='believed' AND created_at < ?",
+                             (save_id, now - ttl)).fetchall()
+        for r in rows:
+            cid, claimant, told_to, accused = r["id"], str(r["claimant"]), str(r["told_to"]), str(r["accused"])
+            since = float(r["created_at"] or 0)
+            substantiated = False
+            try:
+                for e in self.list_hostile_events(save_id, window_s=now - since + 5.0, limit=1000):
+                    if (str(e.get("attacker_faction") or "").lower() == accused.lower()
+                            and str(e.get("victim_faction") or "").lower() == told_to.lower()
+                            and float(e.get("ts") or 0) >= since):
+                        substantiated = True
+                        break
+            except Exception:
+                pass
+            new_status = "confirmed" if substantiated else "disproven"
+            with self._lock, self._connect() as c:
+                c.execute("UPDATE rumor_claims SET status=? WHERE id=?", (new_status, cid))
+            if substantiated:
+                confirmed += 1
+                try:
+                    self.adjust_relationship(save_id, told_to, claimant, dtrust=5)
+                    self.add_world_event(save_id, "intel_confirmed",
+                                         summary=f"{told_to.title()} confirm the warning about {accused.title()} — the informant was right.",
+                                         primary_faction=told_to, secondary_faction=accused, importance=2, source="exposure")
+                except Exception:
+                    pass
+            else:
+                disproven += 1
+                try:
+                    self.adjust_relationship(save_id, told_to, claimant, dtrust=-12, dresentment=5)
+                    self.add_world_event(save_id, "deception_exposed",
+                                         summary=f"{told_to.title()} find no evidence for the {accused.title()} claims — a fabrication traced to an outside agitator.",
+                                         primary_faction=told_to, secondary_faction=accused, importance=3, source="exposure")
+                except Exception:
+                    pass
+        return {"ok": True, "swept": len(rows), "confirmed": confirmed, "disproven": disproven}
+
     def rumor_credibility(self, save_id: str, listener: str, accused: str,
                           claimant: str = "player", outrage: str = "incident",
                           verifiable: bool = True) -> dict:
@@ -3402,13 +3497,19 @@ class MemoryStore:
                     "faction threat": -0.10, "war profiteer": -0.03}.get(role, 0.0)
         except Exception:
             pass
-        try:  # caught-lying tax: each disbelieved rumor the player floated erodes credibility (−0.03, cap −0.15)
+        try:  # caught-lying tax: a DISPROVEN lie (exposed by the I4 sweep) is a heavy tax; a DISBELIEVED
+            # one (didn't land at the time) is a minor one. Proven liars pay more.
             with self._lock, self._connect() as c:
-                row = c.execute("SELECT COUNT(*) FROM rumor_claims WHERE save_id=? AND claimant=? "
-                                "AND status='disbelieved'", (save_id, arguer)).fetchone()
-            lies = int(row[0]) if row else 0
-            detail["disbelieved_rumors"] = lies
-            mod -= min(0.15, 0.03 * lies)
+                disp = c.execute("SELECT COUNT(*) FROM rumor_claims WHERE save_id=? AND claimant=? "
+                                 "AND status='disproven'", (save_id, arguer)).fetchone()
+                disb = c.execute("SELECT COUNT(*) FROM rumor_claims WHERE save_id=? AND claimant=? "
+                                 "AND status='disbelieved'", (save_id, arguer)).fetchone()
+            disproven = int(disp[0]) if disp else 0
+            disbelieved = int(disb[0]) if disb else 0
+            detail["disproven_rumors"] = disproven
+            detail["disbelieved_rumors"] = disbelieved
+            mod -= min(0.30, 0.06 * disproven)   # proven liar — the reputation-ender
+            mod -= min(0.15, 0.03 * disbelieved)  # clumsy liar — minor
         except Exception:
             pass
         return {"mod": round(mod, 3), "detail": detail}
@@ -3482,11 +3583,32 @@ class MemoryStore:
         # sue for peace with someone you've been told butchers your crews). This is the coupling that
         # makes the rumor lane actually move war appetite — resentment is the axis atrocity lies poison.
         resent = max(0.0, min(25.0, float(rel_tgt.get("resentment") or 0))) / 25.0  # 0..1
-        # hostile: cur=-25 → 1.0 (eager), cur=+25 → 0.0 (unthinkable). friendly: mirrored.
+        # Fatigue-vs-REVENGE split (#174, Finding 2): recent victim-losses partitioned by WHO hit them.
+        # TARGET's attacks → VENGEANCE (raise hostile stance); OTHER known factions → war-WEARINESS (lower
+        # general appetite); UNATTRIBUTED → neutral (the rumor lane converts those to resentment, so a
+        # false-flag wreck no longer sedates the faction).
+        weary_losses = revenge_losses = 0.0
+        tgt_l = str(tgt).lower()
+        try:
+            for e in self.list_hostile_events(save_id, window_s=self.PERSUASION_FATIGUE_WINDOW_S, limit=500):
+                if str(e.get("victim_faction") or "").lower() != str(fid).lower():
+                    continue
+                atk = str(e.get("attacker_faction") or "").strip().lower()
+                mag = max(1.0, float(e.get("magnitude") or 0))
+                if atk == tgt_l:
+                    revenge_losses += mag
+                elif atk not in ("", "unknown", "?"):
+                    weary_losses += mag
+        except Exception:
+            pass
+        fatigue_term = min(1.0, weary_losses / 20.0)     # weariness from OTHER fronts only
+        revenge_term = min(1.0, revenge_losses / 12.0)   # the target's own attacks fuel vengeance
+        # hostile: cur=-25 → 1.0 (eager), cur=+25 → 0.0 (unthinkable). friendly: mirrored. Resentment AND
+        # revenge (the target's own recent attacks) raise the hostile stance / lower the friendly one.
         if direction == "hostile":
-            stance_term = min(1.0, (25.0 - cur) / 50.0 + 0.5 * resent)
+            stance_term = min(1.0, (25.0 - cur) / 50.0 + 0.5 * resent + 0.35 * revenge_term)
         else:
-            stance_term = max(0.0, (25.0 + cur) / 50.0 - 0.5 * resent)
+            stance_term = max(0.0, (25.0 + cur) / 50.0 - 0.5 * resent - 0.35 * revenge_term)
         # C1 (#156): the TONE picks which ledger axis is the player's leverage (ME conversion — four axes
         # beat ME's one meter): charm/neutral→trust · intimidate→fear (resentment stiffens the spine;
         # coercing the unafraid risks BACKFIRE) · bribe→debt + the faction's profit-mindedness.
@@ -3506,15 +3628,6 @@ class MemoryStore:
             arguer_term = 0.5 * (arg_debt / 25.0) + 0.5 * float(econ)
         else:  # charm / neutral — credibility is trust
             arguer_term = (25.0 + arg_trust) / 50.0
-        # War fatigue: observed recent losses where THIS faction was the victim (fields per recognize_threats).
-        losses = 0.0
-        try:
-            for e in self.list_hostile_events(save_id, window_s=self.PERSUASION_FATIGUE_WINDOW_S, limit=500):
-                if str(e.get("victim_faction") or "") == fid:
-                    losses += max(1.0, float(e.get("magnitude") or 0))
-        except Exception:
-            pass
-        fatigue_term = min(1.0, losses / 20.0)  # 20+ magnitude of losses in-window = fully war-weary
         try:
             cap = float(self.budget_capacity(save_id, fid) or 0)
             avail = float(self.budget_available(save_id, fid) or 0)
@@ -3534,6 +3647,7 @@ class MemoryStore:
         score = round(max(0.0, min(1.0, score)), 4)
         factors = {"persona": round(persona_term, 3), "stance": round(stance_term, 3),
                    "leverage": round(arguer_term, 3), "fatigue": round(fatigue_term, 3),
+                   "revenge": round(revenge_term, 3),
                    "treasury_health": round(health_term, 3), "banded_stance_toward_target": cur}
         willing = score >= threshold
         if willing:
@@ -4833,6 +4947,20 @@ class MemoryStore:
         with self._lock, self._connect() as conn:
             conn.execute("UPDATE market_jobs SET status='completed', updated_at=? WHERE id=?", (now, job_id))
             conn.commit()
+        # I5b (#170): a PROVE_INTENT job is the player answering a faction's demand for proof of commitment.
+        # Fulfilling it EARNS that faction's trust in the player (dtrust), which raises the arguer-trust term
+        # in persuasion_willingness → the re-ask is easier. Proof, not prose, moves the needle.
+        if str(job.get("job_type") or "") == "prove_intent":
+            ev = job.get("evidence") or {}
+            pf = str(ev.get("faction") or fac)
+            arg = str(ev.get("arguer") or claimant or "player")
+            if pf:
+                try:
+                    self.adjust_relationship(save_id, pf, arg, dtrust=8)
+                except Exception:
+                    pass
+            return {"ok": True, "id": job_id, "status": "completed", "job_type": "prove_intent",
+                    "proof_earned_trust": pf, "arguer": arg}
         spent_total = self.record_budget_spend(save_id, fac, reward)
         op_id = job.get("operation_id")
         if job.get("operation_task_id"):
@@ -6637,18 +6765,33 @@ class MemoryStore:
         stored — to durable facts. Fixes the 'talks a lot, stores few facts' gap directly. Dedups against existing
         facts; skips routine chatter. (Complements condensation, which runs on its own cadence.)"""
         # NOTE: the facts `verbatim` column is an INTEGER FLAG (0/1), not the text — dedup on `text` only.
+        # M1 (#171): WORTHINESS-gated + DISTILLED. Was: stored raw txt[:300], no question-reject → a player
+        # question that keyword-matched 'war' became a verbatim CORE memory. Now: memory_worthy() drops
+        # questions/routine/fragments, distill_fact() attributes + condenses to a claim.
         existing = {str(f.get("text") or "")[:60] for f in self.get_facts(npc_key)}
         promoted: list[dict] = []
         for t in self.get_recent_turns(npc_key, limit):
             txt = str(t.get("content") or t.get("text") or "").strip()
-            if not txt or txt[:60] in existing:
+            role = str(t.get("role") or "")
+            if not txt:
                 continue
             cat = classify_text(txt)
-            if category_tier(cat) == "routine":
+            if not memory_worthy(txt, cat):
                 continue
-            self.add_fact(npc_key, txt[:300], category=cat)
-            existing.add(txt[:60])
-            promoted.append({"category": cat, "tier": category_tier(cat), "text": txt[:120]})
+            fact_text = distill_fact(txt, role, cat)
+            if fact_text[:60] in existing:
+                continue
+            self.add_fact(npc_key, fact_text[:300], category=cat)
+            existing.add(fact_text[:60])
+            promoted.append({"category": cat, "tier": category_tier(cat), "text": fact_text[:120]})
+            # M2 (#178): the WEIGHTY ones also go UP to the faction's shared memory — this NPC "passed it
+            # to command" — so any faction member later recalls it (siloed per-NPC memory → institutional
+            # continuity). Personal-only bonds (love) are excluded; they belong to the individual, not the state.
+            if category_tier(cat) in ("core", "significant") and cat not in ("love",):
+                try:
+                    self.escalate_to_faction(npc_key.split("|")[0], npc_key, fact_text[:300], category=cat)
+                except Exception:
+                    pass
             if len(promoted) >= max_promote:
                 break
         return {"npc_key": npc_key, "promoted": len(promoted), "facts": promoted}
@@ -6783,6 +6926,117 @@ class MemoryStore:
                 conn.commit()
             recipients.append({"npc_key": other, "confidence": round(conf, 3)})
         return {"ok": True, "origin": origin_npc, "rumor_id": rid, "spread_to": len(recipients), "recipients": recipients}
+
+    RUMOR_MAX_HOPS = 3        # a rumor stops spreading past this social distance from origin
+    RUMOR_HOP_DECAY = 0.6     # confidence multiplier per additional hop
+
+    def _social_edges(self, save_id: str, npc: str) -> list:
+        """Ranked outbound social ties for gossip — the same strength formula propagate_rumor uses
+        (affection + trust + attraction, minus rivalry + fear). Shared so one-hop and multi-hop agree."""
+        edges = []
+        for e in self.list_social_relations(save_id, npc):
+            other = e["object_npc"] if e["subject_npc"] == npc else e["subject_npc"]
+            if not other or other == npc:
+                continue
+            strength = (float(e.get("affection") or 0) + 0.5 * float(e.get("trust") or 0)
+                        + 0.3 * float(e.get("attraction") or 0)
+                        - 0.5 * float(e.get("rivalry") or 0) - 0.3 * float(e.get("fear") or 0))
+            if strength > 0.15:
+                edges.append((other, max(0.0, min(1.0, strength))))
+        edges.sort(key=lambda x: -x[1])
+        return edges
+
+    def spread_rumors(self, save_id: str, max_hops: Optional[int] = None,
+                      decay: Optional[float] = None, fanout: int = 3) -> dict:
+        """I6 (#175) — GOSSIP PROPAGATION driver. propagate_rumor seeds a rumor ONE hop from its origin;
+        this walks it FURTHER along the social graph each tick: every NPC holding a rumor (below max_hops)
+        passes it to their untold social ties at hops+1, confidence decayed by distance × tie strength.
+        A lie whispered on one dock reaches command over several ticks — weaker, and shaped by the path.
+        One hop per tick (the snapshot excludes this tick's new spreads) → natural cadence."""
+        mh = int(max_hops if max_hops is not None else self.RUMOR_MAX_HOPS)
+        dc = float(decay if decay is not None else self.RUMOR_HOP_DECAY)
+        now = time.time()
+        held = self.list_rumors(save_id, limit=2000)
+        holders: dict = {}
+        for r in held:
+            holders.setdefault(r["rumor_id"], set()).add(r["npc_key"])
+        new_spreads = 0
+        max_reached = 0
+        for r in held:
+            hops = int(r.get("hops") or 1)
+            if hops >= mh:
+                continue
+            holder, rid, conf = r["npc_key"], r["rumor_id"], float(r.get("confidence") or 0)
+            for other, tie in self._social_edges(save_id, holder)[:fanout]:
+                if other in holders.get(rid, set()):
+                    continue
+                new_conf = round(conf * dc * (0.5 + 0.5 * tie), 3)   # decay by hop AND tie strength
+                if new_conf < 0.05:
+                    continue
+                with self._lock, self._connect() as conn:
+                    conn.execute("""INSERT INTO rumors (save_id, npc_key, rumor_id, text, category, origin_npc,
+                        confidence, hops, ts) VALUES (?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(save_id, npc_key, rumor_id) DO UPDATE SET
+                            confidence=MAX(rumors.confidence, excluded.confidence), ts=excluded.ts""",
+                        (save_id, other, rid, r.get("text"), r.get("category") or "rumor",
+                         r.get("origin_npc"), new_conf, hops + 1, now))
+                holders.setdefault(rid, set()).add(other)
+                new_spreads += 1
+                max_reached = max(max_reached, hops + 1)
+        return {"ok": True, "new_spreads": new_spreads, "max_hop_reached": max_reached}
+
+    # M2 (#178) — FACTION MEMORY: a shared institutional memory pool per faction. Reuses the facts store
+    # under a synthetic key ("<save>:faction:<fid>") so any faction member can recall what the INSTITUTION
+    # knows — the "you tell a captain, he passes it to command, and later another officer knows it" loop.
+    @staticmethod
+    def _faction_memkey(save_id: str, faction_id: str) -> str:
+        return f"{save_id}:faction:{str(faction_id).lower()}"
+
+    def record_faction_memory(self, save_id: str, faction_id: str, text: str,
+                              category: Optional[str] = None, importance: Optional[int] = None) -> None:
+        """Write a durable fact to the FACTION's shared memory (institutional knowledge)."""
+        if not (save_id and faction_id and str(text or "").strip()):
+            return
+        self.add_fact(self._faction_memkey(save_id, faction_id), str(text).strip(),
+                      category=category, importance=importance)
+
+    def list_faction_memory(self, save_id: str, faction_id: str) -> list[dict]:
+        return self.get_facts(self._faction_memkey(save_id, faction_id))
+
+    def faction_recall(self, save_id: str, faction_id: str, query: str, k: int = 4) -> list[dict]:
+        """What the INSTITUTION recalls relevant to this message — surfaced to ANY member of the faction."""
+        return self.retrieve_relevant(self._faction_memkey(save_id, faction_id), query, k=k)
+
+    def escalate_to_faction(self, save_id: str, npc_key: str, text: str,
+                            category: Optional[str] = None) -> dict:
+        """M2 handoff — an NPC passes memory-worthy info UP to their faction's shared memory (the 'defer
+        to high command' made real). Resolves the NPC's faction; the info becomes institutional knowledge
+        any faction member can later recall. This is what turns siloed per-NPC memory into continuity."""
+        npc = self.get_npc(npc_key) or {}
+        fid = str(npc.get("faction_id") or "").strip()
+        if not fid:
+            return {"ok": False, "reason": "npc has no faction"}
+        self.record_faction_memory(save_id, fid, text, category=category)
+        return {"ok": True, "faction": fid, "escalated": text[:120]}
+
+    def bound_faction_memory(self, save_id: str, routine_max_age_s: float = 0.0,
+                             now: Optional[float] = None) -> dict:
+        """M2b (#179) — keep the institution's memory BOUNDED. Every core/significant fact escalated by
+        every officer accretes forever under the faction key; unchecked, faction_recall would eventually
+        dredge stale trivia into prompts. Reuses the same decay() that bounds a per-NPC pool (cap the
+        lowest-priority significant, age the oldest core to a gist) — run over each faction's shared key.
+        Meant to run on the maintenance tick beside the rumor sweeps."""
+        totals = {"factions": 0, "dropped_significant": 0, "blurred_core": 0, "merged_core": 0,
+                  "dropped_routine": 0}
+        for f in self.list_factions(save_id):
+            fid = str(f.get("faction_id") or "").strip()
+            if not fid:
+                continue
+            r = self.decay(self._faction_memkey(save_id, fid), routine_max_age_s=routine_max_age_s, now=now)
+            totals["factions"] += 1
+            for k in ("dropped_significant", "blurred_core", "merged_core", "dropped_routine"):
+                totals[k] += int(r.get(k) or 0)
+        return totals
 
     def list_rumors(self, save_id: str, npc_key: Optional[str] = None, limit: int = 50) -> list[dict]:
         with self._connect() as conn:

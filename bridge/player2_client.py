@@ -32,7 +32,8 @@ class Player2Client:
 
     def __init__(self, base_url: str, game_client_id: str, timeout_seconds: int = 30, memory_store: Any = None,
                  chat_concurrency: int = 3, llm_calls_per_minute: int = 6, llm_calls_per_hour: int = 90,
-                 llm_session_budget: int = 0, llm_chat_reserve: int = 2, llm_color_calls_per_hour: int = 20):
+                 llm_session_budget: int = 0, llm_chat_reserve: int = 2, llm_color_calls_per_hour: int = 20,
+                 llm_autonomous_min_interval_s: float = 150.0):
         self.base_url = base_url.rstrip("/")
         self.game_client_id = game_client_id
         self.timeout_seconds = timeout_seconds
@@ -78,6 +79,12 @@ class Player2Client:
         self._llm_blocked = 0
         self._llm_chat_reserve = max(0, int(llm_chat_reserve or 0))
         self._llm_color_hour = max(0, int(llm_color_calls_per_hour or 0))
+        # #172 (Ken): AUTONOMOUS-cadence throttle — a MINIMUM interval between BACKGROUND LLM calls (color +
+        # tick-driven decisions), so the galaxy's ambient chatter can't exceed ~1 call / interval regardless
+        # of the hourly buckets (which could otherwise BURST). Player chat + player-triggered persuade are
+        # RESPONSIVE and exempt. Default 150s → ~2 autonomous calls / 5 min (Ken's target).
+        self._llm_auto_interval = max(0.0, float(llm_autonomous_min_interval_s or 0))
+        self._llm_last_auto = 0.0
         self._llm_allow_test = False
         # NPC API state: a cache of spawned NPCs keyed by persona, plus a resolved
         # default voice id. The NPC API (/v1/npc/...) is the supported path for game
@@ -407,8 +414,20 @@ class Player2Client:
                     sum(1 for (_t, c) in self._llm_times if c == "color") >= self._llm_color_hour:
                 self._llm_blocked += 1
                 return "World-color AI allowance for this hour is spent — using deterministic prose."
+            # #172: AUTONOMOUS cadence throttle. Responsive = player chat + player-initiated persuade
+            # (the player is actively waiting) — never throttled. Everything else non-test is BACKGROUND
+            # and shares a minimum interval, so ambient chatter stays ~1 call / interval.
+            is_responsive = (cls == "chat") or any(
+                k in str(source or "") for k in ("persuade", "suggest", "summar", "classif"))
+            if not is_responsive and cls != "test" and self._llm_auto_interval > 0.0 \
+                    and (now - self._llm_last_auto) < self._llm_auto_interval:
+                self._llm_blocked += 1
+                return ("Background AI cadence throttle "
+                        f"({int(self._llm_auto_interval)}s between ambient calls) — using deterministic prose.")
             self._llm_calls += 1
             self._llm_times.append((now, cls))
+            if not is_responsive and cls != "test":
+                self._llm_last_auto = now
         try:  # persistent ledger — never let bookkeeping break the call
             if self.memory is not None:
                 self.memory.record_llm_call(source or "unknown")
@@ -428,13 +447,15 @@ class Player2Client:
                     "blocked": self._llm_blocked, "allow_test": self._llm_allow_test,
                     "rate_per_minute": self._llm_rate_min, "rate_per_hour": self._llm_rate_hour,
                     "chat_reserve": self._llm_chat_reserve, "color_per_hour": self._llm_color_hour,
+                    "autonomous_min_interval_s": self._llm_auto_interval,
+                    "secs_since_last_autonomous": (round(now - self._llm_last_auto, 1) if self._llm_last_auto else None),
                     "last_minute": sum(1 for (t, _c) in hour if now - t < 60.0),
                     "last_hour": len(hour), "last_hour_by_class": by_class}
 
     def set_llm_controls(self, budget: Any = None, killed: Any = None, reset: bool = False,
                          allow_test: Any = None, rate_per_minute: Any = None,
                          rate_per_hour: Any = None, chat_reserve: Any = None,
-                         color_per_hour: Any = None) -> dict[str, Any]:
+                         color_per_hour: Any = None, autonomous_min_interval_s: Any = None) -> dict[str, Any]:
         with self._llm_lock:
             if reset:
                 self._llm_calls = 0
@@ -455,63 +476,55 @@ class Player2Client:
                 self._llm_chat_reserve = max(0, int(chat_reserve))
             if color_per_hour is not None:
                 self._llm_color_hour = max(0, int(color_per_hour))
+            if autonomous_min_interval_s is not None:
+                self._llm_auto_interval = max(0.0, float(autonomous_min_interval_s))
         return self.llm_status()
+
+    def _gated_completion(self, source: str, messages: list, temperature: Any,
+                          token_budgets: list, timeout: int | None = None) -> "tuple[str, str | None, str | None]":
+        """HZ-2 (#182): THE ONE and ONLY path to /v1/chat/completions. Meters via `_llm_gate` EXACTLY ONCE
+        (not per retry-attempt), then POSTs up to len(token_budgets) times — Player2's GLM is reasoning-bound,
+        so an empty completion is retried with more headroom. Returns (reply, blocked_reason, error):
+        `blocked_reason` is set when the meter refuses (the caller degrades gracefully); `error` is set when
+        every attempt returned no text. Because this is the sole `_json` POST to the completions endpoint, a
+        completion CANNOT be issued without passing the meter — the invariant is now structural, not by
+        discipline. Guarded by `router.llm_gate_coverage_selftest` (raw completion POST count must stay 1)."""
+        reason = self._llm_gate(source)
+        if reason is not None:
+            return "", reason, None
+        err: str | None = None
+        with self._chat_lock:  # serialize the actual Player2 calls so concurrent requests don't thrash
+            for budget in token_budgets:
+                try:
+                    data = self._json("POST", "/v1/chat/completions",
+                                      {"messages": messages, "stream": False,
+                                       "temperature": temperature, "max_tokens": budget},
+                                      timeout=timeout or self.timeout_seconds)
+                    reply = self._extract_reply(data)
+                    if reply:
+                        return reply, None, None
+                    # Empty content: the reasoning pass likely ate the whole budget — retry bigger.
+                    err = "Player2 returned a completion without text content"
+                except Exception as exc:
+                    # A hard error (timeout/connection) won't be helped by more tokens — stop.
+                    return "", None, str(exc)
+        return "", None, (err or "Player2 returned no usable text content after retry")
 
     def complete(self, request: NeuralRequest) -> NeuralResponse:
         start = time.time()
-        _blocked = self._llm_gate(str(request.source_mod or ""))
-        if _blocked:
-            return NeuralResponse.safe_error(request, _blocked, latency_ms=0)
-        # Player2's default chat model (GLM-4.7-Flash) is a reasoning model: it spends
-        # a large, variable number of completion tokens on hidden reasoning before
-        # emitting visible content. If max_tokens is hit mid-reasoning, message.content
-        # comes back empty even though the call "succeeded". This is intermittent and
-        # prompt-dependent, so we (1) give generous headroom and (2) retry once with an
-        # even larger budget before giving up.
         requested_max = int(request.target.get("max_tokens", 512) or 512)
         temperature = request.target.get("temperature", 0.4)
-        # First attempt: real headroom for reasoning + answer.
-        token_budgets = [max(requested_max, 512), 1024]
-
-        last_error: str | None = None
-        # Serialize the actual Player2 chat calls so concurrent requests don't thrash.
-        with self._chat_lock:
-            for attempt, budget in enumerate(token_budgets):
-                payload: dict[str, Any] = {
-                    "messages": request.messages,
-                    "stream": False,
-                    "temperature": temperature,
-                    "max_tokens": budget,
-                }
-                try:
-                    data = self._json("POST", "/v1/chat/completions", payload, timeout=self.timeout_seconds)
-                    reply = self._extract_reply(data)
-                    if reply:
-                        latency = int((time.time() - start) * 1000)
-                        return NeuralResponse(
-                            request_id=request.request_id,
-                            status="ok",
-                            source_mod=request.source_mod,
-                            channel=request.channel,
-                            reply=reply,
-                            actions=[],
-                            latency_ms=latency,
-                        )
-                    # Empty content: the reasoning pass likely consumed the whole budget.
-                    # Retry with a larger budget on the next loop iteration.
-                    last_error = "Player2 returned a completion without text content"
-                except Exception as exc:
-                    # A hard error (timeout, connection) is not worth retrying with more
-                    # tokens, so stop and report it.
-                    latency = int((time.time() - start) * 1000)
-                    return NeuralResponse.safe_error(request, str(exc), latency_ms=latency)
-
+        reply, blocked, error = self._gated_completion(
+            str(request.source_mod or ""), request.messages, temperature, [max(requested_max, 512), 1024])
         latency = int((time.time() - start) * 1000)
+        if blocked:
+            return NeuralResponse.safe_error(request, blocked, latency_ms=0)
+        if reply:
+            return NeuralResponse(
+                request_id=request.request_id, status="ok", source_mod=request.source_mod,
+                channel=request.channel, reply=reply, actions=[], latency_ms=latency)
         return NeuralResponse.safe_error(
-            request,
-            last_error or "Player2 returned no usable text content after retry",
-            latency_ms=latency,
-        )
+            request, error or "Player2 returned no usable text content after retry", latency_ms=latency)
 
     # ------------------------------------------------------------------ NPC API
 
@@ -838,16 +851,11 @@ class Player2Client:
                 "that exact line — name the thing they mentioned, don't ask a generic question. JSON array only."})
         else:
             messages.append({"role": "user", "content": "Give me the menu options now."})
-        raw = ""
-        with self._chat_lock:
-            try:
-                data = self._json("POST", "/v1/chat/completions",
-                                  {"messages": messages, "stream": False,
-                                   "temperature": 0.6, "max_tokens": 400},
-                                  timeout=self.timeout_seconds)
-                raw = self._extract_reply(data)
-            except Exception:
-                raw = ""
+        # HZ-1/HZ-2 (#181/#182): wheel-opener suggestions are real LLM spend — issued through the ONE gated
+        # completion path (kill switch + session budget + rate; responsive so not cadence-throttled).
+        raw, blocked, _err = self._gated_completion("suggestions", messages, 0.6, [400])
+        if blocked:
+            return self._parse_suggestions("", count)   # blocked → no LLM openers (deterministic empty)
         return self._parse_suggestions(raw, count)
 
     def summarize_conversation(self, npc_name: str, recent_turns: list, prior_summary: str = "") -> str:
@@ -868,15 +876,11 @@ class Player2Client:
         if prior_summary:
             messages.append({"role": "system", "content": "Running summary so far: " + str(prior_summary)})
         messages.append({"role": "user", "content": "Recent conversation:\n" + convo[:2000]})
-        raw = ""
-        with self._chat_lock:
-            try:
-                data = self._json("POST", "/v1/chat/completions",
-                                  {"messages": messages, "stream": False, "temperature": 0.3, "max_tokens": 120},
-                                  timeout=self.timeout_seconds)
-                raw = self._extract_reply(data)
-            except Exception:
-                raw = ""
+        # HZ-1/HZ-2 (#181/#182): the rolling summary is a 2nd completion inside a chat turn — issued through the
+        # ONE gated path so a turn can't spend more than the budget counts. Degrades to the prior summary.
+        raw, blocked, _err = self._gated_completion("summarize", messages, 0.3, [120])
+        if blocked:
+            return prior_summary
         return self._x4_safe(self._strip_speaker(raw)) if raw else prior_summary
 
     def _make_entity_classifier(self):
@@ -884,14 +888,11 @@ class Player2Client:
         Serialized on the chat lock like other Player2 calls; returns '' on any failure so RoleRAG degrades
         to deterministic in-scope matching."""
         def _classify(messages: list) -> str:
-            with self._chat_lock:
-                try:
-                    data = self._json("POST", "/v1/chat/completions",
-                                      {"messages": messages, "stream": False, "temperature": 0.0, "max_tokens": 240},
-                                      timeout=self.timeout_seconds)
-                    return self._extract_reply(data)
-                except Exception:
-                    return ""
+            # HZ-1/HZ-2 (#181/#182): the RoleRAG entity classifier is a real completion (per chat turn + per
+            # news/decision call) — issued through the ONE gated path so it debits the budget. On block or
+            # empty it returns '' → RoleRAG degrades to deterministic in-scope matching.
+            reply, _blocked, _err = self._gated_completion("classify", messages, 0.0, [240])
+            return reply
         return _classify
 
     @staticmethod
@@ -919,9 +920,9 @@ class Player2Client:
 
     def npc_complete(self, request: NeuralRequest) -> NeuralResponse:
         start = time.time()
-        _blocked = self._llm_gate(str(request.source_mod or ""))
-        if _blocked:
-            return NeuralResponse.safe_error(request, _blocked, latency_ms=0)
+        # HZ-2 (#182): the meter now fires INSIDE _gated_completion (the single completion chokepoint), not
+        # here — so it debits exactly once and can't be bypassed. Context assembly below is read-mostly; a
+        # blocked call simply returns the block reason at the completion call.
         game_id = str(request.target.get("game_id") or request.metadata.get("game_id") or "x4_neural_link")
         save_id = str(request.target.get("save_id") or request.metadata.get("save_id") or "")
         system_prompt = self._system_prompt_from(request)
@@ -963,12 +964,30 @@ class Player2Client:
             # Vector-RAG v0 (RoleRAG-style retrieval): surface the durable memories most relevant to
             # THIS message prominently, so the model attends to them. Grows in value as memory
             # accumulates; lexical now, embedding-based later (same call site).
+            relevant: list[dict] = []
             try:
                 relevant = self.memory.retrieve_relevant(npc_key, sender_message, k=4)
                 if relevant:
                     rel_txt = "\n".join("- " + str(d.get("text") or "") for d in relevant)
                     game_state_info = ((game_state_info + "\n\n") if game_state_info else "") + \
                         "Most relevant to what was just said:\n" + rel_txt
+            except Exception:
+                pass
+            # M2 (#178) — cross-NPC continuity: ALSO surface what this NPC's FACTION institutionally knows
+            # (info other officers escalated to command). This is what gives the handoff a VOICE — a sibling
+            # who never heard it directly still speaks the faction's shared knowledge. Deduped vs own recall.
+            try:
+                _npc2 = self.memory.get_npc(npc_key) or {}
+                _fid = str(_npc2.get("faction_id") or request.target.get("faction_id")
+                           or request.metadata.get("faction_id") or "")
+                if _fid:
+                    _seen = {str(d.get("text") or "")[:60] for d in relevant}
+                    fac_mem = self.memory.faction_recall(save_id, _fid, sender_message, k=3)
+                    fac_txt = "\n".join("- " + str(d.get("text") or "") for d in fac_mem
+                                        if str(d.get("text") or "")[:60] not in _seen)
+                    if fac_txt.strip():
+                        game_state_info = ((game_state_info + "\n\n") if game_state_info else "") + \
+                            "What your faction's command has shared with you:\n" + fac_txt
             except Exception:
                 pass
             # SPEC 1k — RoleRAG boundary-aware retrieval (paper §3.4). Supersedes the faction-only graph_retrieve:
@@ -1124,25 +1143,17 @@ class Player2Client:
             except Exception:
                 pass
 
-        # Direct chat-completions call, with a short retry on empty (Player2's GLM is reasoning-bound).
+        # HZ-2 (#182): the chat completion (with reasoning-bound empty-retry) goes through the ONE gated path —
+        # the meter is applied here (moved off the method top so it debits exactly once, in the same place as
+        # every other completion). Retry-on-empty lives in the wrapper.
         requested_max = int(request.target.get("max_tokens", 512) or 512)
         temperature = request.target.get("temperature", 0.4)
-        message = ""
-        last_err: str | None = None
-        with self._chat_lock:
-            for budget in (max(requested_max, 512), 1024):
-                try:
-                    data = self._json("POST", "/v1/chat/completions",
-                                      {"messages": cc_messages, "stream": False,
-                                       "temperature": temperature, "max_tokens": budget},
-                                      timeout=self.timeout_seconds)
-                    raw_reply = self._extract_reply(data)
-                    if raw_reply:
-                        message = self._x4_safe(self._strip_speaker(raw_reply))
-                        break
-                except Exception as exc:
-                    last_err = str(exc)
+        raw_reply, blocked, last_err = self._gated_completion(
+            str(request.source_mod or ""), cc_messages, temperature, [max(requested_max, 512), 1024])
         latency = int((time.time() - start) * 1000)
+        if blocked:
+            return NeuralResponse.safe_error(request, blocked, latency_ms=latency)
+        message = self._x4_safe(self._strip_speaker(raw_reply)) if raw_reply else ""
         if not message:
             return NeuralResponse.safe_error(request, last_err or "Player2 returned no message", latency_ms=latency)
 

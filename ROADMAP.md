@@ -1,5 +1,304 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #184 🗺️ GAP ANALYSIS — 11 "AI Influence" system docs vs live code + tiered systems roadmap — ✅ 2026-07-05
+- Ken pointed at the 11 public system docs (`Desktop\X4 AI Influence\AI Influence - Systems\*.md`) and asked for
+  a development ORDER. Read all 11; RECONCILED each feature against the live bridge+mod by GREP (not inference).
+- **Findings (grounded):** ✅ strong — 05 Memory (~90%), 09 AI Actions/OPORD (~80%), 01 Dialogue core (~70%).
+  ◐ partial — 02 World Events (~45%: recording+spread built, AI-generation+evolution thin), 03 Diplomacy (~50%:
+  negotiation lifecycle built, CONSEQUENCE execution — tribute/reparations/sector-transfer/defection/rounds —
+  absent), 06 Bonds (~20%: social-graph columns exist, progression system doesn't), 10 Additional (~25%). ✗
+  absent — 08 Death History (substrate only), 07 Station Combat (0%), 04 Contagion (0%).
+- **Deliverables:** full feature matrix → `wiki/x4-neural-link/gap-analysis-systems.md`; 13 tasks (SYS-1..13)
+  spec'd into BACKLOG in LEVERAGE order (finish conversational core → events → diplomacy consequences → harden
+  actions → bonds/death → station-combat/contagion LAST). Recommendation: don't open the two big orthogonal
+  subsystems until the talks-back core is polished + demoable.
+- **VALIDATED:** every % is grep-grounded against the deployed source (cited files/tables per system in the doc).
+
+### #183 🎯 LIVE-VALIDATION SWEEP — game up, ◐ tails flipped for #178–#182 — ✅ 2026-07-05
+- Bridge live (game running); validated via Chrome in-page fetch to `127.0.0.1:8713` (sandbox can't reach host
+  loopback — the standard path). Files touched → watcher recompiled → routes served the NEW code.
+- **Live selftest routes (all green on the live server):** `llm_meter_selftest` **6/6** (HZ-1) ·
+  `llm_gate_coverage_selftest` **5/5** (HZ-2) · `faction_memory_selftest` **6/6** (M2) ·
+  `faction_memory_bound_selftest` **5/5** (M2b).
+- **HZ-1 live spend-count CONFIRMED (the ◐ that mattered):** the by-source ledger (`/api/ops/llm_spend`) now
+  shows `classify:14` and `summarize:2` — source tags that DID NOT EXIST before #181/#182 because those
+  completions spent OFF-METER. Real chat turns since reload logged them → the budget now counts the secondary
+  completions in production. HZ-1 ◐→✅.
+- **HZ-2 hot-path refactor CONFIRMED LIVE:** the live meter shows `last_hour_by_class {chat:5, decision:1}`,
+  `blocked:18`, healthy throttle (`secs_since_last_autonomous 67.7`) — real chat + decision completions are
+  flowing through the single `_gated_completion` with NO runtime error. The refactored `complete`/`npc_complete`
+  serve production traffic. HZ-2 ◐→✅.
+- **Still ◐ (Ken's eyeball — ADR-G3 EXPERIENCE gate):** M2 sibling-NPC VOICING — the faction_recall wiring is
+  live, but "another officer references what I told a different officer" flips ✅ only when Ken sees it in-game
+  (talk to two same-faction NPCs). `suggestions` tag will appear in the ledger on the next ME-wheel open.
+
+### #182 🔒 HZ-2 — LLM meter invariant made STRUCTURAL (single gated completion chokepoint) — ✅ 2026-07-05 (live ✅ via #183)
+- **The defect (HZ-1's AAR worst-pick):** after #181 every completion WAS gated, but coverage was by
+  DISCIPLINE — 5 separate methods each POSTed `/v1/chat/completions` and each had to remember to call
+  `_llm_gate`. That's exactly how the original hazard happened; a 6th site could reintroduce it silently.
+- **The fix:** one private `_gated_completion(source, messages, temperature, token_budgets)` is now the ONLY
+  code that POSTs the completions endpoint. It meters ONCE (not per retry — retries would over-count), owns
+  the reasoning-bound empty-retry loop, and returns (reply, blocked, error) so callers degrade cleanly. All
+  five sites route through it: `complete`, `npc_complete` (gate moved off method-top into the chokepoint),
+  `generate_suggestions`, `summarize_conversation`, the RoleRAG classifier. Raw completion POST count in
+  player2_client.py: **1** (host-Grep verified). Bypass is now structurally impossible, not discouraged.
+- **VALIDATED (cited):** wrapper/meter replica **6/6** (retries_on_empty · debits_once [1 debit for a 2-POST
+  retry] · blocks_no_post [kill → 0 POSTs] · reports_error · all_four_debit · ceiling) + `llm_gate_coverage_
+  selftest` **5/5** (exactly_one_completion_post_site · post_lives_inside_wrapper · wrapper_meters_via_gate ·
+  gate_present · no_other_method_posts) — a STATIC guard that reads the live source and goes RED if any future
+  completion is added outside the wrapper. Routes `/api/ops/llm_meter_selftest` + `/api/ops/llm_gate_coverage_
+  selftest`.
+- **◐ tail (honest):** behavior-preserving refactor of the PRIMARY chat entries (`complete`/`npc_complete`)
+  proven by replica, but it touches THE hot chat path — wants ONE live chat turn to confirm end-to-end once the
+  bridge is up. Backend spend-governance (no player surface) so the deterministic proof is its bar; ✅ on the
+  invariant, ◐ on the live turn.
+
+### #181 💸 HZ-1 — LLM spend meter is now a TRUE ceiling (closes #180's finding) — ✅ 2026-07-05 (live count ◐)
+- **The defect (#180 sweep):** `_llm_gate` guarded only `complete`/`npc_complete`; `generate_suggestions`
+  (wheel openers), the per-turn `summarize_conversation`, and the RoleRAG `_make_entity_classifier` spent
+  OFF-meter — one chat turn cost up to 3 completions while the budget counted 1, and suggestions counted 0.
+- **The fix:** added `_llm_gate` at all three secondary spend sites — each degrades gracefully on block
+  (suggestions→empty, summary→prior summary, classifier→'' i.e. deterministic RoleRAG scope). Broadened
+  `is_responsive` so these live-flow calls aren't deferred by the autonomous cadence throttle but still debit
+  budget/rate and honor the kill switch. The classifier gate also covers its news + decision callers (belt
+  over the existing `LLM_NEWS_BUDGET`). The main npc chat/stream completion was already gated — NOT re-gated
+  (would double-count).
+- **VALIDATED (cited):** `llm_meter_selftest` **6/6** via replica against the REAL `_llm_gate` (siblings
+  stubbed; the gate path calls none of them): all_four_sources_debit (4 calls now, was 1) · ceiling_holds_at_
+  budget (budget=2 refuses the 3rd completion of a turn) · calls_capped_at_budget · secondary_not_cadence_
+  throttled · autonomous_still_throttled (control — a color source IS deferred) · kill_blocks_suggestions.
+  Route `/api/ops/llm_meter_selftest` added. Call-site gates host-verified.
+- **◐ tail (honest):** live spend-count not run (bridge down) — the 3×-per-turn meter reading and the new
+  graceful-degradation-under-limit behavior want ONE live confirmation. Backend spend-governance (no player
+  EXPERIENCE surface), so the deterministic proof is its bar; ✅ on correctness, ◐ on the live count.
+
+### #180 🛡️ STANDING-HAZARD SWEEP — LLM spend surface audit (RECONCILE 2e) — ✅ 2026-07-05 (finding logged)
+- **Why:** the workflow's every-~10-tasks sweep of everything that SPENDS/NETWORKS/DELETES. The lived $256
+  unmetered-pool incident is exactly this class. Deterministic audit (no server needed) → lands ✅ as a review.
+- **METHOD:** host-Grep the SPEND resource by call site (not the word "budget"): enumerated all six methods that
+  issue a real completion and traced which pass `_llm_gate`.
+- **FINDING (calibrated, ~90% — verified by reading each call site + guard):** the meter is at EXACTLY two
+  entries (`complete` @484, `npc_complete` @944). FOUR completion paths BYPASS it: `generate_suggestions`
+  (fully ungated ambient spend, per ME-wheel-open) · `summarize_conversation` (every-4th-turn, off-meter) ·
+  `_make_entity_classifier` (per-turn RoleRAG, off-meter; the news path @4427 is `LLM_NEWS_BUDGET`-guarded, ok).
+  **Net:** one chat turn can spend up to 3 completions while the gate counts 1; wheel suggestions counted 0 —
+  the session budget is NOT a true ceiling (≤⅓ of real chat spend metered). NETWORK sweep: egress is
+  localhost-only (Player2 @4315 + local bridge) — CLEAN. DELETE sweep: local sqlite only, extensions mount
+  forbids deletes — CLEAN.
+- **VALIDATED (cited):** the sweep itself is the deliverable — findings written to
+  `capability-map.md` (POSITIVE meter chokepoint + NEGATIVE ungated sites + clean network/delete) and the FIX
+  spec'd as BACKLOG **HZ-1** (per-turn completion budget + route secondary sources through the gate; needs live
+  spend-count validation + a 3-completion-turn meter selftest). No blind fix of the hot chat path with the
+  server down — documenting the hazard is the ✅; closing it is HZ-1.
+
+### #179 🧹 M2b — FACTION MEMORY stays BOUNDED (the cap M2's own AAR flagged) — ✅ 2026-07-05
+- **The defect (self-caught in #178's AAR worst-pick):** the faction pool had no cap — every core/significant
+  fact from every officer accreted forever under one key, so `faction_recall` would eventually dredge stale
+  institutional trivia into prompts.
+- **The fix (reconcile win — reuse, don't rebuild):** planned a new pruner; reconcile found `decay(npc_key)`
+  already caps significant facts (lowest-priority evicted) + ages core to a gist. Since faction memory rides a
+  synthetic `npc_key`, bounding it is just `decay()` over each faction key — `bound_faction_memory(save_id)`
+  loops `list_factions` and decays each pool. Zero new pruning logic. Wired into the maintenance tick (#176)
+  beside the rumor sweeps, so it self-bounds on cadence.
+- **VALIDATED (cited):** `faction_memory_bound_selftest` **5/5** via replica (over_cap_before · bounded_to_cap ·
+  dropped_3 · keeps_highest_priority · counts_all_factions) — 8 facts over a cap of 5 → 5 highest-importance
+  survive, 3 lowest dropped, both factions swept. dtick selftest updated to assert the new maintenance sweep
+  (coupling). Route `/api/ops/faction_memory_bound_selftest` added. Pure backend infra (no player surface) →
+  its deterministic selftest is its full bar, so ✅ not ◐.
+- **◐ tail (honest):** live route not hit (bridge down); it runs automatically on the next maintenance tick
+  when the server is up. Faction-specific core-fade gist (vs the individual "something that marked you") is a
+  cosmetic refinement, not banked as blocking.
+
+### #178 🏛️ M2 — FACTION MEMORY: cross-NPC continuity ("tell a captain, command remembers") — ◐ 2026-07-05
+- **The gap (Ken):** memory was siloed per-NPC — you tell one officer the Split are massing a fleet, the
+  next officer of the same faction has never heard of it. No institutional continuity.
+- **The mechanic:** a shared FACTION memory pool, reusing the facts store under a synthetic key
+  (`<save>:faction:<fid>`), so ZERO new tables. Three read/write methods (`record_faction_memory`,
+  `list_faction_memory`, `faction_recall`) + `escalate_to_faction(save, npc, text)` — the HANDOFF: an NPC
+  resolves its faction and passes memory-worthy info UP ("defers to command"). A factionless NPC has no
+  institution to escalate to (returns ok:false).
+- **Auto-population:** `promote_durable_facts` now escalates every CORE/SIGNIFICANT durable fact to the
+  NPC's faction pool (personal-only bonds like `love` excluded — they belong to the individual, not the
+  state). So institutional memory fills organically from real conversations, no extra call site.
+- **The VOICE (coupling the 2nd-layer pass caught):** `player2_client` chat context now merges
+  `faction_recall` beside the NPC's own RAG hits ("What your faction's command has shared with you:"),
+  deduped — so a sibling officer who never heard it directly SPEAKS the faction's shared knowledge. This
+  is what makes the continuity land in-game rather than just in the DB.
+- **VALIDATED (cited):** `faction_memory_selftest` **7/7** via sandbox replica (empty_before ·
+  escalation_resolves_faction · fact_in_pool · sibling_officer_recalls · outsider_faction_blind ·
+  factionless_cannot_escalate · promote_auto_escalates_to_faction). Router selftest method +
+  `/api/ops/faction_memory_selftest` route added; player2_client injection host-verified balanced.
+- **◐ pending (honest, ADR-G3 EXPERIENCE gate):** the live bridge was DOWN this session (X4 not running),
+  so the live route wasn't hit and no NPC voiced faction knowledge on Ken's screen yet. Flips ✅ when a
+  sibling officer, in-game, references something the player told a DIFFERENT officer of that faction.
+- **Gotcha banked:** the sandbox MOUNT truncated router.py (@6824) AND memory.py (@10143) mid-file,
+  producing phantom "missing method" / SyntaxError findings — chased one as a defect before host-Read/host-
+  Grep proved the files whole. Sandbox grep/wc/import on the big bridge files is UNRELIABLE; host Read/Grep
+  is authoritative. Replica-validated by trimming a copy at the last clean def before the cut.
+
+### #177 🎛️ CFG-2 + CFG-4 — unified config surface + generic setter + performance presets — ✅ 2026-07-05
+- **CFG-2:** `CONFIG_REGISTRY` — ONE declarative table of every player-adjustable key (default · clamp
+  min/max · unit · type · category · TARGET config-vs-governor). `GET /api/config` returns each with its
+  live value + meta (grouped: Strategic Cadence · LLM Spend · Feature Flags). `config_set` (POST
+  /v1/config/set) coerces by type, clamps to bounds, routes to self.config or player2.set_llm_controls,
+  and IGNORES+reports unknown keys (a typo never silently writes garbage). Add a key to the registry →
+  adjustable everywhere, no per-key plumbing. The tick_interval keys (#176) are its first entries.
+- **CFG-4:** `CONFIG_PRESETS` — potato/normal/high/experimental bundles over the registry keys (blueprint
+  §19 profiles). `config_apply_preset` (POST /v1/config/preset) one-clicks a whole tick+spend profile;
+  presets are validated to contain ONLY registry keys so config_set clamps them.
+- **VALIDATED (cited):** config_selftest **6/6** (all_keys_listed · config_roundtrips · clamps_to_min ·
+  governor_roundtrips · bool_coerces · unknown_ignored) · config_preset_selftest **7/7** (4× only-registry-
+  keys · applies_clean · changed_config · unknown_rejected) · live GET (12 keys/3 categories) + POST
+  round-trip. Full wall green (dtick 8/8 · gossip 7/7 · exposure 7/7 · persuasion 20/20 · narrator 32/32 ·
+  build 17/17 · contractor 21/21 · offers 19/19). **CFG remaining: only CFG-3 (in-game menu UI —
+  research-first on native mod-options surface; parked with C-lane UI).** The whole config BACKEND is done.
+### #176 ⏱️ CFG-1 — strategic-tick maintenance tier + tunable intervals; I-chain sweeps now DRIVEN — ✅ 2026-07-05
+- RECONCILE reframed the task: the strategic tick was ALREADY decoupled (background `_influence_daemon`
+  22s wake, `decision_tick` tiers self-gate: operational 5min / strategic 15min — well-paced for X4).
+  So CFG-1's real work was (a) give the DETERMINISTIC I-chain sweeps a cadence DRIVER — they were manual
+  routes with no tick — and (b) make intervals config-tunable (the CFG panel foundation).
+- BUILT: a **maintenance tier** (default 600s, no LLM) in decision_tick running `sweep_rumor_exposure`
+  (#173 the reckoning) + `spread_rumors` (#175 gossip) on cadence — the I-chain ◐ "cadence" is now
+  CLOSED, the sweeps fire on the daemon. Tier intervals are runtime-tunable: `_tier_interval` reads
+  `config[tier_interval_<tier>_s]` with the class default as fallback.
+- **VALIDATED (cited):** decision_tick_selftest **8/8** (first_fires_all_tiers · maintenance_runs_sweeps ·
+  gated_within_interval · operational_refires_alone · maintenance_refires · strategic_refires ·
+  config_tightens_interval · config_loosens_interval) · full wall green (gossip 7/7 · exposure 7/7 ·
+  persuasion 20/20 · rumor 7/7 · narrator 32/32 · build 17/17 · contractor 21/21 · offers 19/19 · route
+  12/12 · memory 9/9 · proof 4/4). CFG remaining: CFG-2 (unified config surface + generic setter — the
+  tier_interval keys are the first entries) · CFG-3 (in-game menu) · CFG-4 (presets).
+### #175 🗣️ I6 — GOSSIP PROPAGATION: a lie travels the social graph — ✅ 2026-07-05 (I-CHAIN COMPLETE)
+- RECONCILE found `propagate_rumor` already did ONE-HOP seeding; the gap was the multi-hop DRIVER.
+  `spread_rumors`: every NPC holding a rumor (below max_hops) passes it to their untold social ties at
+  hops+1, confidence decayed by distance × tie strength (shared `_social_edges` strength formula so one-
+  hop and multi-hop agree). One hop per tick (snapshot excludes this tick's new spreads → natural
+  cadence). RUMOR_MAX_HOPS=3, RUMOR_HOP_DECAY=0.6. A lie whispered on one dock reaches command over
+  several ticks, weaker and shaped by the path — the "take it to command" line stops being theater.
+- **VALIDATED (cited):** gossip_selftest **7/7** (seed_reaches_neighbor · tick1_reaches_hop2 ·
+  confidence_decays_by_hop · tick2_reaches_hop3 · hop3_is_max · stops_at_max_hops ·
+  isolated_npc_never_hears) · FULL WALL GREEN (exposure 7/7 · rumor 7/7 · persuasion 20/20 · check 7/7 ·
+  memory 9/9 · proof 4/4 · live 8/8 · narrator 32/32 · build 17/17 · contractor 21/21 · offers 19/19 ·
+  route 12/12). Route /api/ops/spread_rumors (manual; cadence = CFG-1).
+- **🏁 I-CHAIN COMPLETE (bridge):** rumor lane → false-flag witness → loop-fix → in-game relations →
+  robust parse → proof-job → exposure reckoning → fatigue-vs-revenge → gossip. The full intrigue system:
+  lie, corroborate, spread, be believed, tip a faction to war — or get caught and branded a deceiver.
+  ◐ remaining are WIRING/cadence (CFG-1 drives the sweeps/spread ticks) + the faction-escalation of
+  gossip (M2 handoff) + in-game experience gates, not new intrigue mechanics.
+### #174 🗡️ FATIGUE-vs-REVENGE split — a fresh grievance makes a faction dangerous, not sleepy — ✅ 2026-07-05
+- Fixes I-chain Finding 2 (#166): `persuasion_willingness` counted ALL victim-losses as war-weariness, so
+  staging an attack (even by the target) LOWERED war appetite — the false flag sedated the mark it was
+  meant to enrage. Now losses are partitioned by ATTACKER: the TARGET's own attacks breed REVENGE (fold
+  into hostile stance +0.35·revenge, mirror-lower friendly); OTHER known factions breed war-WEARINESS
+  (the old fatigue term, now other-fronts-only); UNATTRIBUTED losses are NEUTRAL on fatigue — they're the
+  rumor lane's raw material (resentment), so a staged wreck no longer suppresses appetite. `revenge` added
+  to willingness factors.
+- **VALIDATED (cited):** persuasion_selftest **20/20** (+3: target_attack_breeds_revenge ·
+  other_attack_breeds_weariness · unattributed_neutral_on_fatigue) · full wall green (exposure 7/7 · rumor
+  7/7 · check 7/7 · live 8/8 · memory 9/9 · proof 4/4 · narrator 32/32 · build 17/17 · contractor 21/21 ·
+  offers 19/19 · route 12/12). I-chain #43 REMAINING: only I6 gossip now.
+### #173 ⚖️ I4 — THE RECKONING: exposure sweep makes lying a gamble — ✅ 2026-07-05
+- The counterweight the whole intrigue chain needed. `sweep_rumor_exposure`: a believed rumor is a claim
+  about reality; past the exposure TTL (30 min default) reality judges it. Substantiated by a real attack
+  (accused actually hit the listener) → CONFIRMED, the player was a true informant (trust +5, "the
+  informant was right" narrator). Never borne out → DISPROVEN: the listener's trust in the player CRASHES
+  (−12) + resentment + a `deception_exposed` scandal ("a fabrication traced to an outside agitator"). The
+  caught-liar tax upgraded: DISPROVEN (proven lie) −0.06 each cap −0.30; DISBELIEVED (clumsy) −0.03 cap
+  −0.15. Lying now costs — the deception is a genuine gamble, not a free lever.
+- **VALIDATED (cited):** rumor_exposure_selftest **7/7** (swept-aged-only · lie_disproven · truth_confirmed
+  · disproven_crashes_trust · confirmed_earns_trust · disproven_taxes_reputation · idempotent_resweep) ·
+  narrator coverage **32/32** (tripwire auto-verified deception_exposed + intel_confirmed) · full wall
+  green (rumor 7/7 · check 7/7 · persuasion 17/17 · memory 9/9 · proof 4/4 · live 8/8 · build 17/17 ·
+  contractor 21/21 · offers 19/19 · route 12/12). Route /api/ops/sweep_rumor_exposure (manual; a cadence
+  driver is CFG-1's job). ◐ I-chain #43 remaining: I6 gossip · fatigue-vs-revenge.
+### #172 🔇 AUTONOMOUS-CADENCE THROTTLE — ambient LLM chatter capped to ~2/5min (Ken) — ✅ 2026-07-05
+- Ken: "keep chatter to 1-2 calls every 5 min." Reconcile found the gap: color was capped 20/hr but as an
+  HOURLY BUCKET it could burst, and autonomous TICK-DECISIONS had NO cadence cap (only the global 6/min
+  background lane ≈ 4/min). New governor gate: a MINIMUM INTERVAL between BACKGROUND calls (color +
+  tick-decisions), default 150s → ~2 autonomous calls / 5 min. **Player chat + player-initiated persuade
+  are RESPONSIVE and exempt** (the player is waiting). Runtime-tunable via /v1/llm/budget_set
+  {autonomous_min_interval_s}; exposed in llm_status (autonomous_min_interval_s + secs_since_last).
+- **VALIDATED (cited):** llm_budget_selftest **20/20** (13 orig + 7 new: autonomous_first_allowed ·
+  autonomous_second_throttled · tick_decision_also_throttled · chat_exempt · persuade_exempt ·
+  allowed_after_interval · runtime_tunable_off) · live set-to-200-read-back + restored 150. COUPLING
+  CATCH (v2c): the budget_set ROUTE didn't forward the new param — caught by verifying runtime tuning,
+  wired. Standing-hazard note: LLM spend surface RE-HARDENED (the burst gap is closed).
+### #171 🧠 M1 — MEMORY WORTHINESS GATE + DISTILLATION (Ken's "verbatim / shouldn't be memories") — ✅ 2026-07-05
+- Ken's live finding, root-caused: `promote_durable_facts` stored raw `txt[:300]` (verbatim) with the only
+  gate being tier≠routine — so a QUESTION that keyword-matched 'war' ("why are you at war?") classified as
+  category war→core and became a VERBATIM CORE MEMORY. New deterministic (no-LLM, spend-clean) layer:
+  `is_question` (interrogative-led / '?' without a commitment marker), `memory_worthy` (drops questions,
+  routine, fragments), `distill_fact` (attributes speaker POV + condenses to first sentence: "The player
+  told me: …" / "I said: …"). promote_durable_facts rewritten to gate+distill.
+- **VALIDATED (cited):** memory_worthiness_selftest **9/9** — question_detected · commitment_not_question ·
+  question_not_worthy_even_if_war · statement_worthy · distill_attributes_and_condenses · +store-level:
+  question_not_promoted · statement_promoted_distilled · routine_not_promoted · no_verbatim_slab. Full
+  wall green (proof 4/4 · persuasion 17/17 · rumor 7/7 · live 8/8 · route 12/12 · narrator 30/30 ·
+  contractor 21/21 · offers 19/19). ◐ M-chain #44 remaining: M2 cross-NPC/faction handoff · M3 I6 gossip.
+  Optional later: LLM semantic distillation (deterministic first-sentence is the spend-clean floor).
+### #170 🤝 I5b — DEMAND_PROOF → REAL PROOF-JOB → EARNED TRUST → EASED RE-ASK — ✅ 2026-07-05
+- Closes the loop the NPC kept asking for ("take your evidence to the Dockmaster"). When `persuade`
+  returns `demand_proof`, it now MINTS a `prove_intent` market job (via create_or_update_job, linked to
+  the persuasion by evidence: faction/target/direction/arguer, player-visible, reward 0 — the player
+  proves, the faction doesn't pay). Completing it (complete_job) is intercepted: a prove_intent job EARNS
+  the faction's TRUST in the player (dtrust +8), which raises the arguer-trust term in
+  persuasion_willingness → the re-ask is easier. Proof, not prose, moves the needle — and the player can
+  fulfil it by staging the very attack they claimed (bridges I5a false-flag → I5b proof).
+- **VALIDATED (cited):** proof_job_selftest **4/4** (proof_job_created · completion_earns_trust ·
+  proof_eases_reask [willingness rose] · normal_job_unaffected [complete_job regression]) · full wall
+  green (live 8/8 · rumor 7/7 · persuasion 17/17 · check 7/7 · route 12/12 · narrator 30/30 · build 17/17
+  · contractor 21/21 · offers 19/19). ◐ REMAINING (I-chain #43): I4 exposure sweep · I6 gossip ·
+  fatigue-vs-revenge · in-game proof-job pickup (needs the mission-board surface).
+### #169 🧠 ROBUST INTENT PARSE — the keyword soup that bit twice, replaced — ✅ 2026-07-05
+- The worst-implementation pick from #166/#167 AARs, retired. New `_parse_influence_intent(text, npc)`
+  returns structured `{mentions:{id:is_location}, named, accused, direction, intent, hostile, peace}`:
+  **WORD-BOUNDARY** faction detection (kills 'argon'∈'argonauts' and the sector-name substring bug) +
+  a **display-name/multi-word ALIAS** map ("the Argon Federation", "Holy Order", "Godrealm") +
+  **LOCATION-ROLE** classification (a faction named after a place-preposition is a place, not the
+  accused — the #167 Hatikvah fix, now structural) + directive-vs-accusation intent. `_propose_
+  influence_action` rewritten to consume it; both branches (rumor lane + persuade lane) preserved.
+- **VALIDATED (cited):** influence_live_selftest **8/8** (was 4/4) — 4 new fail-first parse checks:
+  word_boundary_no_substring · alias_resolves_display_name · sector_is_location_not_accused ·
+  directive_classified. Full wall green (rumor 7/7 · persuasion 17/17 · check 7/7 · route 12/12 ·
+  narrator 30/30 · build 17/17 · contractor 21/21 · offers 19/19). SECOND-LAYER: all documented failure
+  cases covered; residual heuristic (3+ named factions → accused = first non-npc non-location) noted,
+  fine for conversational input. Foundation now solid for I5b/I4/I6.
+### #168 🔓 persuasion_enabled FLIPPED ON + runtime toggle + with/without proof — ✅ 2026-07-05
+- `persuasion_toggle` runtime route (Ken's live control): flips `persuasion_enabled` — the flag that
+  gates whether an AGREED persuasion ACTUATES in-game (queues adjust_relation → On_action
+  set_faction_relation) vs stays DARK (bridge attitude + audit records only). The bounded/validated move
+  is identical either way; the flag only gates the game dispatch. **Flag is now ON.**
+- **WITH/WITHOUT proven (deterministic, cited — persuasion_selftest):** `dark_by_default_no_queue`
+  (WITHOUT → agree shadow-applies, queued=false, no dispatch) vs `enabled_queues_action` (WITH → agree
+  queues a REAL `{type:adjust_relation, faction:split, target:argon, relation:-0.05}` game action). Live
+  LLM "agree" not captured tonight — Player2's decision layer deferred after a heavy testing session
+  (governor showed 12 decision calls blocked; willingness was 0.75 = the faction WOULD agree), so the
+  contrast is shown via the deterministic selftest, not an LLM roll.
+- **Incident + fix (test isolation):** flipping the flag globally broke `dark_by_default_no_queue`
+  (16/17) — the check inherited the runtime flag instead of forcing its own state. Fixed: selftest now
+  sets the flag False explicitly before the dark check. Back to 17/17. Wall green (live 4/4 · rumor 7/7 ·
+  check 7/7 · route 12/12).
+- ◐ REMAINING: an actual live LLM agree→in-game relation move (needs Player2 responsive + a willing
+  faction) — the final ✅ on D. Also surfaced: direction-blind refusal reason (#161, still open).
+### #167 🎯 FALSE-FLAG→WAR LOOP FIXED & PROVEN LIVE — the lie tips a faction to war on Ken's save — ✅ 2026-07-05
+- The #166 demo exposed the live loop failing where selftests passed. Root-caused BY READING (not
+  guessing): the story said "near **Hatikvah**" — a sector name that ALSO collides with a faction id in
+  INFLUENCE_FACTIONS — so `accused = next(f != npc)` blamed the SECTOR, writing resentment to Hatikvah
+  instead of Paranid. The engine selftest never caught it (it calls the engine directly, bypassing parse).
+- **Task 1 — LIVE-PATH SELFTEST** (`influence_live_selftest`, new): drives the REAL
+  `_propose_influence_action` integration (parse→credibility→corroboration→write), asserts resentment
+  lands on the CORRECT accused. Written to FAIL FIRST — confirmed the bug (hatikvah=9, paranid=0) — then
+  drove the fix to green. This is the missing test class: "works isolated, flaky live".
+- **Task 2 — THE FIX:** location-context filter — a faction id framed as a PLACE ("near/in/at/over <f>")
+  is dropped from accused candidates; the accused is the faction tied to the aggression, not the locale.
+- **Task 3 — Finding 2 (fatigue vs revenge):** turned out NON-BLOCKING — a MODEST corroborating incident
+  (mag 2) corroborates without heavy fatigue drag, and resentment punches through. Deeper rebalance
+  deferred (demo proved it isn't needed to cross). Logged.
+- **VALIDATED (cited):** influence_live_selftest **4/4** (was 2/4 pre-fix) · full wall green (rumor_claims
+  7/7 · check 7/7 · persuasion 17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor 21/21 ·
+  offers 19/19) · **LIVE on game_613241888 — THE MONEY SHOT:** argon→paranid war-appetite **0.523 →
+  0.603 (CROSSED the 0.60 willingness line)** via a staged unattributed attack + 2 corroborated lies →
+  resentment **0 → 18** on the correct target. A faction lied to the brink of war, end-to-end, on the
+  real save. ◐ REMAINING: the willing→declared final step (persuasion_enabled + the wheel), I5b proof-job.
 ### #166 🚩 I5a — FALSE-FLAG WITNESS MODEL: rumors corroborated by real unsolved attacks — ✅ 2026-07-05
 - The tradecraft Ken asked for. `memory.list_unattributed_incidents` (hostile_events where
   attacker_faction is empty/unknown — the galaxy's unsolved wrecks) + `rumor_credibility` gains a

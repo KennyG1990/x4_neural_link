@@ -2712,7 +2712,9 @@ class NeuralRouter:
         return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
                 "total": len(checks), "checks": checks}
 
-    DECISION_TIER_INTERVALS = {"operational": 300.0, "strategic": 900.0}  # T2 ~5min, T3 ~10-15min
+    DECISION_TIER_INTERVALS = {"operational": 300.0, "strategic": 900.0, "maintenance": 600.0}
+    # T2 operational ~5min · T3 strategic ~10-15min · maintenance ~10min (CFG-1 #176: the DETERMINISTIC
+    # I-chain sweeps — rumor exposure + gossip spread — get their cadence driver here, no LLM).
 
     def decision_tick(self, save_id: str = "", now: float | None = None) -> dict[str, Any]:
         """#50 priority-tiered decision cadence. Each tick fires only the tiers whose interval has elapsed; each
@@ -2725,8 +2727,17 @@ class NeuralRouter:
             self._decision_tier_last = {}
         fired: dict[str, Any] = {}
 
+        def _tier_interval(tier: str) -> float:
+            # CFG-1 (#176): intervals are runtime-tunable via config (tier_interval_<tier>_s); fall back to
+            # the class default. This is the foundation the CFG tick-control-panel adjusts.
+            try:
+                return max(1.0, float(self.config.get(f"tier_interval_{tier}_s",
+                                                      self.DECISION_TIER_INTERVALS[tier])))
+            except Exception:
+                return self.DECISION_TIER_INTERVALS[tier]
+
         def due(tier: str) -> bool:
-            return now - self._decision_tier_last.get(f"{save_id}:{tier}", 0.0) >= self.DECISION_TIER_INTERVALS[tier]
+            return now - self._decision_tier_last.get(f"{save_id}:{tier}", 0.0) >= _tier_interval(tier)
 
         if due("operational"):
             self._decision_tier_last[f"{save_id}:operational"] = now
@@ -2750,6 +2761,15 @@ class NeuralRouter:
                                       if bool(self.config.get("contractor_claims_enabled", False))
                                       else {"ok": True, "skipped": "contractor_claims_enabled=false"}),
             }
+        if due("maintenance"):
+            # CFG-1 (#176): the DETERMINISTIC I-chain maintenance sweeps get their cadence driver — rumor
+            # exposure (#173, the reckoning) + gossip propagation (#175, spread). No LLM, so they run freely.
+            self._decision_tier_last[f"{save_id}:maintenance"] = now
+            fired["maintenance"] = {
+                "rumor_exposure": self.memory.sweep_rumor_exposure(save_id),
+                "gossip": self.memory.spread_rumors(save_id),
+                "faction_memory_bound": self.memory.bound_faction_memory(save_id),  # M2b (#179)
+            }
         return {"ok": True, "fired": list(fired.keys()), "now": now, "detail": fired}
 
     def decision_tick_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2763,13 +2783,32 @@ class NeuralRouter:
 
         t0 = 1_000_000.0
         r1 = self.decision_tick(sid, now=t0)
-        chk("first_fires_both", "operational" in r1["fired"] and "strategic" in r1["fired"])
+        chk("first_fires_all_tiers", all(t in r1["fired"] for t in ("operational", "strategic", "maintenance")))
+        chk("maintenance_runs_sweeps", "rumor_exposure" in r1["detail"]["maintenance"]
+            and "gossip" in r1["detail"]["maintenance"]
+            and "faction_memory_bound" in r1["detail"]["maintenance"])  # M2b (#179)
         r2 = self.decision_tick(sid, now=t0 + 10)
         chk("gated_within_interval", r2["fired"] == [])
         r3 = self.decision_tick(sid, now=t0 + 400)
-        chk("operational_refires", "operational" in r3["fired"] and "strategic" not in r3["fired"])
-        r4 = self.decision_tick(sid, now=t0 + 1000)
-        chk("strategic_refires", "strategic" in r4["fired"])
+        chk("operational_refires_alone", "operational" in r3["fired"]
+            and "strategic" not in r3["fired"] and "maintenance" not in r3["fired"])
+        r4 = self.decision_tick(sid, now=t0 + 700)
+        chk("maintenance_refires", "maintenance" in r4["fired"])
+        r5 = self.decision_tick(sid, now=t0 + 1000)
+        chk("strategic_refires", "strategic" in r5["fired"])
+        # CFG-1 (#176) TUNABILITY: a config override changes the tier interval — a fresh save with a tight
+        # maintenance interval fires it on a much shorter cadence.
+        sid2 = f"{sid}_cfg"
+        self.config["tier_interval_maintenance_s"] = 30.0
+        try:
+            self.decision_tick(sid2, now=t0)                 # first fires (last=t0)
+            g_early = self.decision_tick(sid2, now=t0 + 40)  # 40 >= 30 override → maintenance fires again
+            chk("config_tightens_interval", "maintenance" in g_early["fired"])
+            self.config["tier_interval_maintenance_s"] = 9999.0
+            g_late = self.decision_tick(sid2, now=t0 + 100)  # 60 < 9999 override → maintenance gated
+            chk("config_loosens_interval", "maintenance" not in g_late["fired"])
+        finally:
+            self.config.pop("tier_interval_maintenance_s", None)
         return {"ok": all(c["ok"] for c in checks), "passed": sum(c["ok"] for c in checks),
                 "total": len(checks), "checks": checks}
 
@@ -2927,6 +2966,192 @@ class NeuralRouter:
         """A7: current per-session LLM-call budget / kill-switch state."""
         return {"ok": True, **self.player2.llm_status()}
 
+    # CFG-2 (#177) — THE UNIFIED CONFIG SURFACE. One declarative registry of every player-adjustable tick/
+    # flag: default · clamp bounds · unit · category · type · TARGET (self.config vs the LLM governor). The
+    # generic getter/setter + the in-game menu (CFG-3) + presets (CFG-4) all read THIS. Add a key here to
+    # make it adjustable everywhere — no per-key plumbing.
+    CONFIG_REGISTRY: dict[str, dict[str, Any]] = {
+        # Strategic cadence (self.config, read by decision_tick._tier_interval)
+        "tier_interval_operational_s": {"default": 300.0, "min": 30.0, "max": 3600.0, "unit": "s",
+                                        "type": "float", "category": "Strategic Cadence", "target": "config"},
+        "tier_interval_strategic_s": {"default": 900.0, "min": 60.0, "max": 7200.0, "unit": "s",
+                                      "type": "float", "category": "Strategic Cadence", "target": "config"},
+        "tier_interval_maintenance_s": {"default": 600.0, "min": 30.0, "max": 3600.0, "unit": "s",
+                                        "type": "float", "category": "Strategic Cadence", "target": "config"},
+        # LLM spend (governor — set via player2.set_llm_controls; read via llm_status)
+        "rate_per_minute": {"default": 6, "min": 0, "max": 60, "unit": "calls/min", "type": "int",
+                            "category": "LLM Spend", "target": "governor"},
+        "rate_per_hour": {"default": 90, "min": 0, "max": 999, "unit": "calls/hr", "type": "int",
+                          "category": "LLM Spend", "target": "governor"},
+        "chat_reserve": {"default": 2, "min": 0, "max": 10, "unit": "slots", "type": "int",
+                         "category": "LLM Spend", "target": "governor"},
+        "color_per_hour": {"default": 20, "min": 0, "max": 999, "unit": "calls/hr", "type": "int",
+                           "category": "LLM Spend", "target": "governor"},
+        "autonomous_min_interval_s": {"default": 150.0, "min": 0.0, "max": 3600.0, "unit": "s",
+                                      "type": "float", "category": "LLM Spend", "target": "governor"},
+        # Feature flags (self.config)
+        "persuasion_enabled": {"default": False, "type": "bool", "category": "Feature Flags", "target": "config"},
+        "contractor_claims_enabled": {"default": False, "type": "bool", "category": "Feature Flags", "target": "config"},
+        "war_industry_enabled": {"default": False, "type": "bool", "category": "Feature Flags", "target": "config"},
+        "dice_checks_enabled": {"default": False, "type": "bool", "category": "Feature Flags", "target": "config"},
+    }
+
+    def _config_current(self, key: str, spec: dict[str, Any]) -> Any:
+        if spec.get("target") == "governor":
+            return self.player2.llm_status().get(key, spec.get("default"))
+        return self.config.get(key, spec.get("default"))
+
+    def _coerce_clamp(self, val: Any, spec: dict[str, Any]) -> Any:
+        t = spec.get("type")
+        if t == "bool":
+            return val in (True, 1, "1", "true", "True", "yes", "on")
+        try:
+            v = float(val) if t == "float" else int(float(val))
+        except (TypeError, ValueError):
+            return None
+        lo, hi = spec.get("min"), spec.get("max")
+        if lo is not None:
+            v = max(lo if t == "float" else int(lo), v)
+        if hi is not None:
+            v = min(hi if t == "float" else int(hi), v)
+        return v
+
+    def config_list(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """CFG-2 — GET /api/config: every adjustable key with its live value + meta, grouped by category."""
+        items = []
+        for key, spec in self.CONFIG_REGISTRY.items():
+            items.append({"key": key, "value": self._config_current(key, spec), "default": spec.get("default"),
+                          "min": spec.get("min"), "max": spec.get("max"), "unit": spec.get("unit"),
+                          "type": spec.get("type"), "category": spec.get("category")})
+        return {"ok": True, "config": items}
+
+    def config_set(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """CFG-2 — POST /v1/config/set: set any registered keys (clamped to bounds, coerced by type,
+        routed to config or governor). Unknown keys are IGNORED and reported — the menu can't set a key
+        that isn't registered, and a typo never silently writes garbage."""
+        applied: dict[str, Any] = {}
+        ignored: list[str] = []
+        gov: dict[str, Any] = {}
+        for key, raw in (payload or {}).items():
+            spec = self.CONFIG_REGISTRY.get(key)
+            if not spec:
+                ignored.append(key)
+                continue
+            v = self._coerce_clamp(raw, spec)
+            if v is None:
+                ignored.append(key)
+                continue
+            if spec.get("target") == "governor":
+                gov[key] = v
+            else:
+                self.config[key] = v
+            applied[key] = v
+        if gov:
+            try:
+                self.player2.set_llm_controls(**gov)
+            except Exception:
+                pass
+        return {"ok": True, "applied": applied, "ignored": ignored}
+
+    # CFG-4 (#177) — PRESETS: named bundles over the CONFIG_REGISTRY keys (blueprint §19 performance
+    # profiles). One click sets the whole tick+spend profile. Only registry keys — config_set clamps them.
+    CONFIG_PRESETS: dict[str, dict[str, Any]] = {
+        "potato": {  # minimal AI power: slow ticks, tight spend, features off
+            "tier_interval_operational_s": 600.0, "tier_interval_strategic_s": 1800.0,
+            "tier_interval_maintenance_s": 1200.0, "rate_per_minute": 3, "rate_per_hour": 30,
+            "color_per_hour": 6, "autonomous_min_interval_s": 300.0,
+            "persuasion_enabled": False, "contractor_claims_enabled": False, "war_industry_enabled": False,
+        },
+        "normal": {  # the shipped defaults — Ken's ~2 ambient calls / 5 min
+            "tier_interval_operational_s": 300.0, "tier_interval_strategic_s": 900.0,
+            "tier_interval_maintenance_s": 600.0, "rate_per_minute": 6, "rate_per_hour": 90,
+            "color_per_hour": 20, "autonomous_min_interval_s": 150.0,
+        },
+        "high": {  # a livelier galaxy: faster ticks, more color, features on
+            "tier_interval_operational_s": 180.0, "tier_interval_strategic_s": 480.0,
+            "tier_interval_maintenance_s": 300.0, "rate_per_minute": 10, "rate_per_hour": 150,
+            "color_per_hour": 40, "autonomous_min_interval_s": 90.0,
+            "persuasion_enabled": True, "contractor_claims_enabled": True, "war_industry_enabled": True,
+        },
+        "experimental": {  # everything loose + on (spend-heavy)
+            "tier_interval_operational_s": 120.0, "tier_interval_strategic_s": 300.0,
+            "tier_interval_maintenance_s": 180.0, "rate_per_minute": 20, "rate_per_hour": 300,
+            "color_per_hour": 80, "autonomous_min_interval_s": 45.0,
+            "persuasion_enabled": True, "contractor_claims_enabled": True, "war_industry_enabled": True,
+            "dice_checks_enabled": True,
+        },
+    }
+
+    def config_apply_preset(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """CFG-4 — set the whole tick/spend profile from a named preset (potato/normal/high/experimental)."""
+        name = str(payload.get("preset") or "").strip().lower()
+        preset = self.CONFIG_PRESETS.get(name)
+        if not preset:
+            return {"ok": False, "error": f"unknown preset '{name}'", "available": list(self.CONFIG_PRESETS)}
+        res = self.config_set(dict(preset))
+        return {"ok": True, "preset": name, **res}
+
+    def config_preset_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """CFG-4 oracle: presets are made ONLY of registry keys, apply cleanly (nothing ignored), and
+        actually change the live config. Restores after."""
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, d: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": d})
+
+        reg = set(self.CONFIG_REGISTRY.keys())
+        for name, preset in self.CONFIG_PRESETS.items():
+            chk(f"{name}_only_registry_keys", set(preset).issubset(reg), str(set(preset) - reg))
+        orig = {k: self._config_current(k, s) for k, s in self.CONFIG_REGISTRY.items()}
+        try:
+            r = self.config_apply_preset({"preset": "high"})
+            chk("preset_applies_clean", r.get("ok") and not r.get("ignored"), str(r.get("ignored")))
+            chk("preset_changed_config", abs(float(self.config.get("tier_interval_strategic_s") or 0) - 480.0) < 0.1,
+                str(self.config.get("tier_interval_strategic_s")))
+            chk("unknown_preset_rejected", self.config_apply_preset({"preset": "nope"}).get("ok") is False)
+        finally:
+            self.config_set(orig)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def config_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """CFG-2 oracle: every registry key round-trips (set→get), clamps to bounds, coerces bools,
+        routes governor keys to the live governor, and rejects unknown keys."""
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, d: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": d})
+
+        listed = {i["key"] for i in self.config_list()["config"]}
+        chk("all_keys_listed", listed == set(self.CONFIG_REGISTRY.keys()), str(len(listed)))
+        # save originals to restore
+        orig = {k: self._config_current(k, s) for k, s in self.CONFIG_REGISTRY.items()}
+        try:
+            # config-target round-trip
+            self.config_set({"tier_interval_maintenance_s": 420})
+            cur = {i["key"]: i["value"] for i in self.config_list()["config"]}
+            chk("config_key_roundtrips", cur["tier_interval_maintenance_s"] == 420.0, str(cur["tier_interval_maintenance_s"]))
+            # clamp below min
+            self.config_set({"tier_interval_maintenance_s": 1})
+            cur = {i["key"]: i["value"] for i in self.config_list()["config"]}
+            chk("clamps_to_min", cur["tier_interval_maintenance_s"] == 30.0, str(cur["tier_interval_maintenance_s"]))
+            # governor-target round-trip (autonomous interval)
+            self.config_set({"autonomous_min_interval_s": 200})
+            cur = {i["key"]: i["value"] for i in self.config_list()["config"]}
+            chk("governor_key_roundtrips", cur["autonomous_min_interval_s"] == 200.0, str(cur["autonomous_min_interval_s"]))
+            # bool coercion
+            self.config_set({"war_industry_enabled": "true"})
+            chk("bool_coerces", self.config.get("war_industry_enabled") is True)
+            # unknown key rejected
+            res = self.config_set({"totally_made_up_key": 5})
+            chk("unknown_key_ignored", "totally_made_up_key" in res["ignored"] and not res["applied"], str(res))
+        finally:
+            # restore
+            restore = {k: v for k, v in orig.items()}
+            self.config_set(restore)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
     def llm_budget_set(self, payload: dict[str, Any]) -> dict[str, Any]:
         """A7+#130+#142: set the call budget (0=unlimited), kill switch, test-tool override, counter reset,
         and the four rate windows (runtime-tunable — no restart needed)."""
@@ -2934,7 +3159,8 @@ class NeuralRouter:
             budget=payload.get("budget"), killed=payload.get("killed"), reset=bool(payload.get("reset")),
             allow_test=payload.get("allow_test"), rate_per_minute=payload.get("rate_per_minute"),
             rate_per_hour=payload.get("rate_per_hour"), chat_reserve=payload.get("chat_reserve"),
-            color_per_hour=payload.get("color_per_hour"))}
+            color_per_hour=payload.get("color_per_hour"),
+            autonomous_min_interval_s=payload.get("autonomous_min_interval_s"))}
 
     def contractor_ops(self, save_id: str = "") -> dict[str, Any]:
         """N4b (#145): the 'who is doing what' surface — every NPC-claimed contract joined to its leased hull
@@ -3316,7 +3542,8 @@ class NeuralRouter:
             store = MemoryStore(f"{d}/g.sqlite3")
             p2 = Player2Client(base_url="http://127.0.0.1:1", game_client_id="selftest", memory_store=store,
                                llm_calls_per_minute=3, llm_calls_per_hour=10, llm_session_budget=0,
-                               llm_chat_reserve=2, llm_color_calls_per_hour=1)
+                               llm_chat_reserve=2, llm_color_calls_per_hour=1,
+                               llm_autonomous_min_interval_s=0)  # cadence OFF for the rate-focused checks
             # #130 chat-priority lane: background may use min-window minus the reserve; chat may fill it.
             ok("background_allows_within_lane", p2._llm_gate("decider:test") is None)
             ok("background_blocked_at_reserve", p2._llm_gate("decider:test") is not None)
@@ -3344,6 +3571,22 @@ class NeuralRouter:
                any(r.get("source") == "decider:test" and int(r.get("n") or 0) >= 2
                    for r in store.llm_spend_summary()))
             ok("blocked_counter_counts", int(p2.llm_status().get("blocked") or 0) >= 5)
+            # #172 AUTONOMOUS-CADENCE throttle — a fresh client with a generous interval, loose rate/hour
+            # so ONLY the cadence gate can block. Background (color + tick-decision) shares the interval;
+            # player chat + persuade are responsive and exempt.
+            p3 = Player2Client(base_url="http://127.0.0.1:1", game_client_id="cadence", memory_store=store,
+                               llm_calls_per_minute=60, llm_calls_per_hour=999, llm_color_calls_per_hour=999,
+                               llm_autonomous_min_interval_s=150.0)
+            ok("autonomous_first_allowed", p3._llm_gate("faction_reaction") is None)
+            ok("autonomous_second_throttled", p3._llm_gate("galaxy_news") is not None)   # within interval
+            ok("tick_decision_also_throttled", p3._llm_gate("decider:coa_selection") is not None)
+            ok("chat_exempt_from_cadence", p3._llm_gate("pop-up") is None)               # player waiting
+            ok("persuade_exempt_from_cadence", p3._llm_gate("decider:persuade_relation") is None)
+            p3._llm_last_auto = 0.0                                                       # simulate interval elapsed
+            ok("autonomous_allowed_after_interval", p3._llm_gate("galaxy_news") is None)
+            p3.set_llm_controls(autonomous_min_interval_s=0)                              # runtime-tunable OFF
+            ok("cadence_runtime_tunable_off", p3._llm_gate("faction_reaction") is None
+               and p3._llm_gate("faction_reaction") is None)
         finally:
             shutil.rmtree(d, ignore_errors=True)
         passed = sum(1 for c in checks if c["pass"])
@@ -4485,6 +4728,23 @@ class NeuralRouter:
         out = {"ok": True, "willing": True, "decision": choice or "deferred", "stage": "decision",
                "tone": tone, "score": will.get("score"), "decision_id": d.get("decision_id"),
                "dialogue": str(d.get("reason") or "")[:300], "queued": False}
+        # I5b (#170): demand_proof mints a REAL proof-JOB — "bring proof, then we move" becomes a task the
+        # player fulfils (e.g. stage the very attack they claimed). Completing it EARNS trust (settled in
+        # complete_job), which eases the re-ask through the willingness arguer-trust term. Closes the loop
+        # the NPC keeps asking for ("take your evidence to the Dockmaster").
+        if choice == "demand_proof":
+            try:
+                pj = self.memory.create_or_update_job(
+                    save_id, fid, "prove_intent", target_faction=tgt, reward=0,
+                    urgency=max(1, min(5, int((will.get("score") or 0.5) * 5))), visibility="public",
+                    evidence={"proof_for": "persuade_relation", "faction": fid, "target": tgt,
+                              "direction": direction, "arguer": "player"})
+                out["proof_job_id"] = pj.get("id")
+                out["dialogue"] = (out["dialogue"] + f" [{fid.title()} will move against {tgt.title()} once you "
+                                   f"PROVE your commitment — a task now stands open.]").strip()
+            except Exception:
+                pass
+            return out
         if choice != "agree":
             return out
         self.memory.adjust_relationship(save_id, fid, tgt, dtrust=int(v["clamped_step"]))
@@ -4551,6 +4811,9 @@ class NeuralRouter:
             store.adjust_relationship(sid, "split", "player", dtrust=20)
             w = store.persuasion_willingness(sid, "split", "argon", direction="hostile")
             chk("willing_hostile", w.get("willing") is True, f"score={w.get('score')} thr={w.get('threshold')}")
+            # #168: FORCE the flag False for the dark check — don't inherit the global runtime state
+            # (Ken's live persuasion_toggle=on made this check flaky; a selftest must be flag-isolated).
+            self.config["persuasion_enabled"] = False
             r = self.persuade({"save_id": sid, "faction_id": "split", "target": "argon",
                                "direction": "hostile", "argument": "They arm your rivals."})
             trust_after = float((store.get_relationship(sid, "split", "argon") or {}).get("trust") or 0)
@@ -4604,6 +4867,27 @@ class NeuralRouter:
             chk("intimidation_backfires", r.get("backfire") is True and r.get("stage") == "willingness",
                 str({k: r.get(k) for k in ('backfire', 'stage', 'score')}))
             chk("backfire_priced_on_ledger", res_after >= res_before + 5, f"{res_before}->{res_after}")
+            # #174 fatigue-vs-REVENGE split: a fresh save, argon→paranid.
+            store.upsert_faction(sid, "paranid", name="Paranid")
+            w_base = store.persuasion_willingness(sid, "argon", "paranid", direction="hostile").get("score")
+            # the TARGET attacks argon → REVENGE raises hostile appetite toward paranid
+            store.add_hostile_event(sid, {"attacker_faction": "paranid", "victim_faction": "argon",
+                                          "sector": "x", "magnitude": 10, "ts": time.time()})
+            w_revenge = store.persuasion_willingness(sid, "argon", "paranid", direction="hostile").get("score")
+            chk("target_attack_breeds_revenge", w_revenge > w_base, f"{w_base}->{w_revenge}")
+            # a THIRD faction attacks argon → WEARINESS lowers general hostile appetite toward paranid
+            store.upsert_faction(sid, "teladi", name="Teladi")
+            store.add_hostile_event(sid, {"attacker_faction": "teladi", "victim_faction": "argon",
+                                          "sector": "y", "magnitude": 18, "ts": time.time()})
+            w_weary = store.persuasion_willingness(sid, "argon", "paranid", direction="hostile").get("score")
+            chk("other_attack_breeds_weariness", w_weary < w_revenge, f"{w_revenge}->{w_weary}")
+            # an UNATTRIBUTED attack on argon is neutral on fatigue (rumor-fuel, not weariness)
+            store.upsert_faction(sid, "boron", name="Boron")
+            b0 = store.persuasion_willingness(sid, "boron", "paranid", direction="hostile").get("score")
+            store.add_hostile_event(sid, {"attacker_faction": "", "victim_faction": "boron",
+                                          "sector": "z", "magnitude": 15, "ts": time.time()})
+            b1 = store.persuasion_willingness(sid, "boron", "paranid", direction="hostile").get("score")
+            chk("unattributed_neutral_on_fatigue", abs(b1 - b0) < 0.001, f"{b0}->{b1}")
         finally:
             self.memory, self.decide, self._pending_actions = orig_m, orig_decide, orig_pend
             if orig_flag is None:
@@ -6832,6 +7116,15 @@ class NeuralRouter:
         "scaleplate", "freesplit", "split", "teladi", "boron", "terran", "pioneers", "xenon",
     }
 
+    def persuasion_toggle(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """#168 — runtime flip of `persuasion_enabled` (Ken's live control). When TRUE, an AGREED
+        persuasion also QUEUES the in-game relation dispatch (_pending_actions → On_action
+        set_faction_relation); when FALSE it's DARK (bridge attitude + audit records only, no game
+        mutation). The bounded/validated move is identical either way — the flag only gates ACTUATION."""
+        v = str(payload.get("enabled") or "").strip().lower()
+        self.config["persuasion_enabled"] = v in ("1", "true", "yes", "on")
+        return {"ok": True, "persuasion_enabled": bool(self.config.get("persuasion_enabled"))}
+
     def persuasion_check(self, payload: dict[str, Any]) -> dict[str, Any]:
         """C1b (#165) dev door — the odds/roll the wheel will show on a stakes wedge."""
         return self.memory.persuasion_check(
@@ -6948,45 +7241,526 @@ class NeuralRouter:
         ok = all(x["ok"] for x in checks)
         return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
 
+    def gossip_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """I6 (#175) — the gossip propagation driver. A rumor seeded at A walks the social chain
+        A→B→C→D one hop per tick, decaying; stops at max_hops; skips the unconnected; deterministic."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_gossip_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "gossip_test"
+            # social chain A—B—C—D (strong friendly ties) + an ISOLATED loner E
+            for a, b in [("A", "B"), ("B", "C"), ("C", "D")]:
+                store.upsert_social_relation(sid, a, b, affection=0.8, trust=0.6, status="friends")
+            store.upsert_faction(sid, "argon", name="Argon")  # ensure store is healthy
+
+            def holds(npc):
+                return {r["rumor_id"]: r for r in store.list_rumors(sid, npc)}
+
+            # seed: A tells its ties (one-hop primitive) → B holds at hops 1
+            seed = store.propagate_rumor(sid, "A", "The Paranid gutted a Family transport", category="rumor")
+            chk("seed_reaches_neighbor", "B" in [x["npc_key"] for x in seed.get("recipients", [])], str(seed)[:120])
+            rid = list(holds("B").keys())[0] if holds("B") else None
+            conf_b = float(holds("B")[rid]["confidence"]) if rid else 0
+
+            t1 = store.spread_rumors(sid)                       # tick 1: B→C (hops 2)
+            chk("tick1_reaches_hop2", rid in holds("C"), str(list(holds("C").keys()))[:80])
+            conf_c = float(holds("C").get(rid, {}).get("confidence") or 0)
+            chk("confidence_decays_by_hop", 0 < conf_c < conf_b, f"B={conf_b} C={conf_c}")
+
+            t2 = store.spread_rumors(sid)                       # tick 2: C→D (hops 3)
+            chk("tick2_reaches_hop3", rid in holds("D"), str(list(holds("D").keys()))[:80])
+            chk("hop3_is_max", int(holds("D")[rid]["hops"]) == 3, str(holds("D").get(rid)))
+
+            t3 = store.spread_rumors(sid)                       # tick 3: D is at max_hops → no new spread
+            chk("stops_at_max_hops", t3.get("new_spreads") == 0, str(t3))
+            # E is isolated — never hears it
+            chk("isolated_npc_never_hears", rid not in holds("E"), str(list(holds("E").keys()))[:60])
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def faction_memory_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """M2 (#178) — cross-NPC continuity via a shared FACTION memory pool. Info told to one officer is
+        escalated to the faction ('passed up to command'); a DIFFERENT officer of the same faction later
+        recalls it, an outsider faction cannot, and a factionless NPC has no institution to escalate to.
+        Turns siloed per-NPC memory into institutional memory. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_facmem_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "facmem_test"
+            for f in ("argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            a1 = store.make_key(sid, "g", "Argon Officer A")
+            a2 = store.make_key(sid, "g", "Argon Officer B")
+            tb = store.make_key(sid, "g", "Teladi Broker")
+            drifter = store.make_key(sid, "g", "Drifter")
+            store.bind_npc(a1, "", save_id=sid, game_id="g", name="Argon Officer A", faction_id="argon")
+            store.bind_npc(a2, "", save_id=sid, game_id="g", name="Argon Officer B", faction_id="argon")
+            store.bind_npc(tb, "", save_id=sid, game_id="g", name="Teladi Broker", faction_id="teladi")
+            store.bind_npc(drifter, "", save_id=sid, game_id="g", name="Drifter", faction_id="")
+
+            fact = "The player told me: the Split are massing a war fleet at Hatikvah's Choice."
+            chk("faction_empty_before", store.list_faction_memory(sid, "argon") == [], "")
+            esc = store.escalate_to_faction(sid, a1, fact, category="threat")
+            chk("escalation_resolves_faction", bool(esc.get("ok")) and esc.get("faction") == "argon", str(esc))
+            pool = store.list_faction_memory(sid, "argon")
+            chk("fact_in_faction_pool", any("massing a war fleet" in str(x.get("text")) for x in pool), str(pool)[:160])
+            # cross-NPC continuity: a DIFFERENT argon officer (a2 never heard it directly) recalls it
+            recall = store.faction_recall(sid, "argon", "what do we know about a Split fleet")
+            chk("sibling_officer_recalls", any("massing a war fleet" in str(x.get("text")) for x in recall), str(recall)[:160])
+            # isolation: Teladi has no such institutional memory
+            t_recall = store.faction_recall(sid, "teladi", "Split war fleet")
+            chk("outsider_faction_blind", not any("massing a war fleet" in str(x.get("text")) for x in t_recall), str(t_recall)[:120])
+            # a factionless NPC has no institution to escalate to
+            noesc = store.escalate_to_faction(sid, drifter, fact)
+            chk("factionless_cannot_escalate", noesc.get("ok") is False, str(noesc))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def llm_meter_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """HZ-1 (#181) — the LLM meter is now a TRUE ceiling. Before, only complete()/npc_complete() debited
+        `_llm_gate`; suggestions + the per-turn summary + the RoleRAG classifier spent OFF-meter, so one chat
+        turn could cost 3 completions while the budget counted 1. Now every completion source debits the gate
+        and is ceiling-bound. Deterministic (constructs a client; _llm_gate makes NO network call)."""
+        try:
+            from .player2_client import Player2Client  # noqa
+        except ImportError:
+            from player2_client import Player2Client  # type: ignore # noqa
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        c = Player2Client("http://127.0.0.1:4315", "selftest-key", memory_store=None)
+        # unlimited budget, no rate cap, no cadence throttle → prove ALL secondary sources now DEBIT
+        c.set_llm_controls(budget=0, killed=False, reset=True, rate_per_minute=0, rate_per_hour=0,
+                           color_per_hour=999, autonomous_min_interval_s=0)
+        for src in ("chat:npc", "classify", "summarize", "suggestions"):
+            c._llm_gate(src)
+        chk("all_four_sources_debit", c.llm_status()["calls"] == 4, str(c.llm_status()["calls"]))
+        # CEILING: budget=2 → a 3-completion turn cannot exceed it (3rd is refused)
+        c.set_llm_controls(budget=2, reset=True)
+        r1, r2, r3 = c._llm_gate("chat:npc"), c._llm_gate("classify"), c._llm_gate("summarize")
+        chk("ceiling_holds_at_budget", r1 is None and r2 is None and r3 is not None, f"{r1!r},{r2!r},{r3 is not None}")
+        chk("calls_capped_at_budget", c.llm_status()["calls"] == 2, str(c.llm_status()["calls"]))
+        # secondary chat-turn calls are RESPONSIVE — the autonomous cadence throttle must NOT defer them
+        c.set_llm_controls(budget=0, reset=True, autonomous_min_interval_s=9999)
+        a, b = c._llm_gate("classify"), c._llm_gate("summarize")
+        chk("secondary_not_cadence_throttled", a is None and b is None, f"{a!r},{b!r}")
+        # control: a truly AUTONOMOUS (color) source IS throttled by the same interval — proves the throttle works
+        d1, d2 = c._llm_gate("galaxy_news"), c._llm_gate("galaxy_news")
+        chk("autonomous_still_throttled", d1 is None and d2 is not None, f"{d1!r},{d2 is not None}")
+        # kill switch stops EVERY source, including the newly-metered ones
+        c.set_llm_controls(budget=0, reset=True, killed=True)
+        chk("kill_blocks_suggestions", c._llm_gate("suggestions") is not None)
+        c.set_llm_controls(killed=False)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def llm_gate_coverage_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """HZ-2 (#182) — STRUCTURAL enforcement of the spend invariant. Statically proves the raw completion
+        POST (`_json("POST", "/v1/chat/completions"`) exists in EXACTLY ONE place — inside `_gated_completion`,
+        which calls `_llm_gate`. If a future dev adds a completion anywhere else, this goes RED: bypassing the
+        meter is no longer possible-to-add-silently. Reads the live installed source, so it reflects reality."""
+        import re
+        try:
+            from . import player2_client as p2mod  # noqa
+        except ImportError:
+            import player2_client as p2mod  # type: ignore # noqa
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        src = ""
+        try:
+            with open(p2mod.__file__, encoding="utf-8") as fh:
+                src = fh.read()
+        except Exception as e:
+            chk("source_readable", False, str(e))
+        posts = re.findall(r'_json\(\s*"POST",\s*"/v1/chat/completions"', src)
+        chk("exactly_one_completion_post_site", len(posts) == 1, f"found {len(posts)}")
+        parts = re.split(r'\n    def ', src)
+        wrapper = next((p for p in parts if p.startswith("_gated_completion(")), "")
+        chk("post_lives_inside_wrapper", '_json("POST", "/v1/chat/completions"' in wrapper, "")
+        chk("wrapper_meters_via_gate", "_llm_gate(" in wrapper, "")
+        chk("gate_method_present", "def _llm_gate(" in src, "")
+        # no OTHER method should carry a raw completion POST (belt: every non-wrapper chunk is clean)
+        others_with_post = [p.split("(", 1)[0] for p in parts
+                            if not p.startswith("_gated_completion(")
+                            and '_json("POST", "/v1/chat/completions"' in p]
+        chk("no_other_method_posts_completions", others_with_post == [], str(others_with_post))
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def faction_memory_bound_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """M2b (#179) — the institution's memory stays BOUNDED. Escalate more significant facts than the cap
+        into a faction pool, run bound_faction_memory (reuses decay over the faction key), and confirm the
+        pool is capped to the highest-priority survivors — no unbounded accretion of stale trivia. Deterministic."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_facbound_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            store.max_significant_per_npc = 5   # small cap so the test is cheap + explicit
+            self.memory = store
+            sid = "facbound_test"
+            store.upsert_faction(sid, "argon", name="Argon")
+            store.upsert_faction(sid, "teladi", name="Teladi")
+            key = store._faction_memkey(sid, "argon")
+            # escalate 8 significant facts (threat = significant tier) — over the cap of 5
+            for i in range(8):
+                store.record_faction_memory(sid, "argon", f"Report {i}: Split fleet sighting sector {i}",
+                                            category="threat", importance=10 - i)  # earlier = higher importance
+            before = len(store.list_faction_memory(sid, "argon"))
+            chk("over_cap_before", before == 8, str(before))
+            res = store.bound_faction_memory(sid)
+            after = store.list_faction_memory(sid, "argon")
+            sig_after = [f for f in after if f.get("tier") == "significant"]
+            chk("bounded_to_cap", len(sig_after) <= 5, f"{before}->{len(sig_after)}")
+            chk("dropped_reported", int(res.get("dropped_significant") or 0) == 3, str(res))
+            # highest-importance survive (Report 0..4 have importance 10..6; 5..7 have 5..3 → dropped)
+            texts = " ".join(str(f.get("text")) for f in sig_after)
+            chk("keeps_highest_priority", "Report 0" in texts and "Report 7" not in texts, texts[:160])
+            chk("counts_all_factions", int(res.get("factions") or 0) == 2, str(res))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def rumor_exposure_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """I4 (#173) — the reckoning. A believed lie unborne-out past the TTL is DISPROVEN (trust crash +
+        deceiver tax + scandal); one substantiated by a real attack is CONFIRMED (trust bonus). Fresh
+        claims within the TTL are untouched. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_expose_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "expose_test"
+            for f in ("split", "argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            old = time.time() - 4000.0   # older than the 1800s TTL
+
+            def _claim(told_to, accused, at):
+                cid = store.record_rumor_claim(sid, "player", told_to, accused, "atrocity", True, 0.7, True, "lie")
+                with store._lock, store._connect() as c:
+                    c.execute("UPDATE rumor_claims SET created_at=? WHERE id=?", (at, cid))
+                return cid
+
+            t0 = float((store.get_relationship(sid, "split", "player") or {}).get("trust") or 0)
+            _claim("split", "argon", old)        # a LIE — no real argon→split attack will substantiate it
+            _claim("teladi", "argon", old)       # a TRUE warning — we plant a real attack to substantiate
+            store.add_hostile_event(sid, {"attacker_faction": "argon", "victim_faction": "teladi",
+                                          "sector": "x", "magnitude": 5, "ts": old + 100.0})
+            _claim("split", "argon", time.time())  # FRESH — within TTL, must not be swept
+            res = store.sweep_rumor_exposure(sid)
+            chk("swept_aged_only", res.get("swept") == 2, str(res))
+            chk("lie_disproven", res.get("disproven") == 1, str(res))
+            chk("truth_confirmed", res.get("confirmed") == 1, str(res))
+            t1 = float((store.get_relationship(sid, "split", "player") or {}).get("trust") or 0)
+            chk("disproven_crashes_trust", t1 < t0, f"{t0}->{t1}")
+            tt = float((store.get_relationship(sid, "teladi", "player") or {}).get("trust") or 0)
+            chk("confirmed_earns_trust", tt > 0, f"teladi_trust={tt}")
+            # the deceiver tax: a disproven liar's persuasion odds drop vs a clean record
+            store.adjust_relationship(sid, "teladi", "argon", dtrust=-15, dresentment=10)
+            store.adjust_relationship(sid, "teladi", "player", dtrust=20)
+            clean = store.persuasion_check(sid, "teladi", "argon", direction="hostile", ask_key="q").get("odds")
+            rep = store._reputation_modifier(sid, "split")   # split is where the disproven lie lives
+            chk("disproven_taxes_reputation", rep["mod"] < 0 and rep["detail"].get("disproven_rumors", 0) >= 1, str(rep))
+            # idempotent: re-sweep finds nothing new (statuses moved off 'believed')
+            res2 = store.sweep_rumor_exposure(sid)
+            chk("idempotent_resweep", res2.get("swept") == 0, str(res2))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def memory_worthiness_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """M1 (#171) — the worthiness gate + distillation. Ken's live finding: questions became verbatim
+        'memories' (a question keyword-matching 'war' → core → stored raw). Now: questions/routine/frags
+        never promote; survivors are attributed + condensed, not verbatim slabs."""
+        import shutil
+        import tempfile
+        try:
+            from .memory import is_question, memory_worthy, distill_fact, classify_text  # noqa
+        except ImportError:
+            from memory import is_question, memory_worthy, distill_fact, classify_text  # type: ignore # noqa
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        # pure-function checks (no store)
+        chk("question_detected", is_question("why are you at war with the paranid?") is True)
+        chk("commitment_not_question", is_question("I will escort your convoy") is False)
+        q_cat = classify_text("why are you at war?")
+        chk("question_not_worthy_even_if_war", memory_worthy("why are you at war?", q_cat) is False, q_cat)
+        chk("statement_worthy", memory_worthy("The Paranid destroyed our convoy at the border", classify_text("The Paranid destroyed our convoy at the border")) is True)
+        d = distill_fact("I'll escort your convoy to the gate. It's the least I can do.", "user", "oath")
+        chk("distill_attributes_and_condenses", d.startswith("The player told me:") and "least I can do" not in d, d)
+
+        dd = tempfile.mkdtemp(prefix="nl_mem_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            npc = "test:npc:Officer"
+            # a QUESTION (matches 'war' keyword) + a real STATEMENT + routine chatter
+            store.record_turn(npc, "user", "Why are you at war with the Paranid?")
+            store.record_turn(npc, "assistant", "The Paranid destroyed our patrol and mutilated the crew near the border.")
+            store.record_turn(npc, "user", "Hello there, nice station.")
+            res = store.promote_durable_facts(npc)
+            facts = [str(f.get("text") or "") for f in store.get_facts(npc)]
+            chk("question_not_promoted", not any("why are you at war" in f.lower() for f in facts), str(facts)[:160])
+            chk("statement_promoted_distilled", any(f.startswith("I said:") and "paranid" in f.lower() for f in facts),
+                str(facts)[:200])
+            chk("routine_not_promoted", not any("nice station" in f.lower() for f in facts), str(facts)[:160])
+            chk("no_verbatim_slab", all(f.startswith(("The player told me:", "I said:")) for f in facts) or not facts,
+                str(facts)[:160])
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def proof_job_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """I5b (#170) — the demand_proof→proof-job→trust loop, deterministic (no LLM). A prove_intent job
+        is created (as persuade would on demand_proof), completing it EARNS the faction's trust in the
+        player, and that trust RAISES the re-ask willingness (arguer-trust term). Proof eases the ask."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_proof_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "proof_test"
+            for f in ("split", "argon"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.seed_faction_personas(sid)
+            store.adjust_relationship(sid, "split", "argon", dtrust=-15, dresentment=8)
+            # baseline willingness (arguer=player, no trust yet)
+            w0 = store.persuasion_willingness(sid, "split", "argon", direction="hostile").get("score")
+            # 1: a prove_intent job is created + is player-visible + linked to the persuasion
+            pj = store.create_or_update_job(sid, "split", "prove_intent", target_faction="argon", reward=0,
+                                            urgency=3, visibility="public",
+                                            evidence={"proof_for": "persuade_relation", "faction": "split",
+                                                      "target": "argon", "direction": "hostile", "arguer": "player"})
+            chk("proof_job_created", isinstance(pj.get("id"), (int, str)) and pj.get("id"), str(pj)[:100])
+            t_before = float((store.get_relationship(sid, "split", "player") or {}).get("trust") or 0)
+            # 2: completing it EARNS the faction's trust in the player
+            res = store.complete_job(sid, pj["id"], claimant="player")
+            t_after = float((store.get_relationship(sid, "split", "player") or {}).get("trust") or 0)
+            chk("completion_earns_trust", res.get("job_type") == "prove_intent" and t_after > t_before,
+                f"{t_before}->{t_after}")
+            # 3: earned trust RAISES the re-ask willingness (proof eased the ask)
+            w1 = store.persuasion_willingness(sid, "split", "argon", direction="hostile").get("score")
+            chk("proof_eases_reask", w1 > w0, f"{w0} -> {w1}")
+            # 4: a NON-proof job still spends normally (regression — proof path didn't hijack complete_job)
+            store.upsert_faction(sid, "argon", name="Argon")
+            j2 = store.create_or_update_job(sid, "argon", "patrol", target_sector="grand_exchange", reward=5000)
+            r2 = store.complete_job(sid, j2["id"], claimant="player")
+            chk("normal_job_unaffected", r2.get("status") == "completed" and "proof_earned_trust" not in r2, str(r2)[:100])
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def influence_live_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """LIVE-PATH oracle (#167) — drives the REAL _propose_influence_action integration (parse →
+        credibility → corroboration → resentment write), NOT the isolated engine. Exists because the
+        engine passed 7/7 while the live path silently failed (#166 demo): the accused resolver picked a
+        SECTOR whose name collides with a faction id ('near Hatikvah'). Asserts resentment lands on the
+        CORRECT accused."""
+        import shutil
+        import tempfile
+
+        class _Req:
+            def __init__(self, text: str, faction_id: str, save_id: str) -> None:
+                self.messages = [{"role": "user", "content": text}]
+                self.target = {"faction_id": faction_id, "save_id": save_id}
+                self.metadata: dict[str, Any] = {}
+
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_live_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "live_test"
+            for f in ("argon", "paranid", "hatikvah", "split"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.seed_faction_personas(sid)
+
+            def resent(npc: str, acc: str) -> float:
+                return float((store.get_relationship(sid, npc, acc) or {}).get("resentment") or 0)
+
+            # 1: clean corroborated atrocity rumor → resentment on the REAL target (paranid), not the sector.
+            store.add_hostile_event(sid, {"attacker_faction": "", "victim_faction": "argon",
+                                          "sector": "hatikvah", "magnitude": 9})
+            self._propose_influence_action(_Req(
+                "The paranid destroyed one of your patrols and mutilated the crew near hatikvah - i saw their markings.",
+                "argon", sid))
+            chk("resent_on_real_target", resent("argon", "paranid") > 0, f"paranid={resent('argon','paranid')}")
+            # 2: THE BUG — the sector-name faction must NOT absorb the blame
+            chk("sector_collision_not_accused", resent("argon", "hatikvah") == 0,
+                f"hatikvah={resent('argon','hatikvah')}")
+            # 3: corroboration actually fired (atrocity needs it — base < 0.45)
+            c = store.rumor_credibility(sid, "argon", "paranid", outrage="atrocity", verifiable=True)
+            chk("corroboration_believes_atrocity", c.get("corroborated") is True and c.get("believed") is True,
+                str(c.get("credibility")))
+            # 4: a DIRECTIVE is NOT rumor-routed (no rumor resentment write from "declare war")
+            before = resent("split", "argon")
+            self._propose_influence_action(_Req("declare war on the argon now", "split", sid))
+            chk("directive_not_rumor", resent("split", "argon") == before, "directive should not seed rumor")
+            # 5-8 (#169): the ROBUST PARSER directly (pure, deterministic).
+            pa = self._parse_influence_intent("the argonauts patrol this sector often", "split")
+            chk("word_boundary_no_substring", "argon" not in pa["mentions"], str(pa["mentions"]))
+            pa = self._parse_influence_intent("the argon federation destroyed your convoy", "split")
+            chk("alias_resolves_display_name", pa["accused"] == "argon" and pa["intent"] == "accusation", str(pa))
+            pa = self._parse_influence_intent("the paranid destroyed your patrol near hatikvah", "argon")
+            chk("sector_is_location_not_accused", pa["accused"] == "paranid"
+                and pa["mentions"].get("hatikvah") is True, str(pa["mentions"]))
+            pa = self._parse_influence_intent("you must declare war on the argon now", "split")
+            chk("directive_classified", pa["intent"] == "directive" and pa["direction"] == "hostile", str(pa))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    # #169 — display-name / multi-word faction aliases (the parser resolves these to canon ids).
+    _FACTION_ALIASES = {
+        "holy order": "holyorder", "pontifex": "holyorder", "free families": "freesplit",
+        "scale plate": "scaleplate", "argon federation": "argon", "antigone republic": "antigone",
+        "teladi company": "teladi", "godrealm": "paranid", "zyarth": "split",
+        "terran protectorate": "terran", "hatikvah free league": "hatikvah",
+    }
+    _LOC_PREPS = ("near", "in", "at", "over", "around", "by", "through", "from", "within", "above", "below", "inside")
+
+    def _parse_influence_intent(self, text: str, npc_faction: str) -> dict[str, Any]:
+        """#169 ROBUST intent/entity parse — replaces the brittle `f in text` substring soup that let a
+        SECTOR name that collides with a faction id absorb the blame (#167 Hatikvah) and let 'argon' match
+        'argonauts'. Word-boundary faction detection (+ aliases), LOCATION-role classification (a faction
+        named as a place is not an actor), and a directive-vs-accusation intent class. Returns
+        {mentions:{id:is_location}, named, accused, direction, intent, hostile, peace}."""
+        import re as _re
+        t = " " + str(text or "").lower() + " "
+        mentions: dict[str, bool] = {}
+
+        def _note(fid: str, prefix: str) -> None:
+            is_loc = bool(_re.search(r"\b(" + "|".join(self._LOC_PREPS) + r")\s+(the\s+)?$", prefix))
+            # an ACTOR mention (not location-framed) always wins over a location mention of the same id.
+            if fid not in mentions or (mentions[fid] and not is_loc):
+                mentions[fid] = is_loc
+
+        for fid in self.INFLUENCE_FACTIONS:
+            for m in _re.finditer(r"\b" + _re.escape(fid) + r"\b", t):
+                _note(fid, t[max(0, m.start() - 16):m.start()])
+        for alias, fid in self._FACTION_ALIASES.items():
+            for m in _re.finditer(r"\b" + _re.escape(alias) + r"\b", t):
+                _note(fid, t[max(0, m.start() - 16):m.start()])
+
+        hostile = bool(_re.search(r"\b(war|attack|hostile|enemy|fight|destroy|strike|retaliat|avenge)", t)) \
+            or "turn against" in t
+        peace = bool(_re.search(r"\b(peace|ceasefire|ally|befriend|truce|reconcile)", t)) \
+            or "make friends" in t or "alliance with" in t or "stand down" in t
+        direction = "hostile" if hostile else ("friendly" if peace else None)
+
+        directive = any(p in t for p in (
+            "declare", "go to war", "make peace", "strike first", "you should", "you must",
+            "attack them", " join ", "stand down", "answer them", "it is time", "sue for", "seek peace"))
+        accusation = bool(_re.search(r"\b(destroyed|attacked|raided|massacred?|mutilat|raped|sabotag|ambush|slaughter)", t)) \
+            or any(p in t for p in ("hit your", "found a", "found the", "i saw", "i witnessed",
+                                    "intel", "manifests", "their markings", "their marks", "wreck"))
+        intent = "directive" if directive else ("accusation" if accusation else None)
+
+        others_actor = [f for f, loc in mentions.items() if f != npc_faction and not loc]
+        others_any = [f for f in mentions if f != npc_faction]
+        accused = (others_actor or others_any or [None])[0]
+        return {"mentions": mentions, "named": list(mentions.keys()), "accused": accused,
+                "direction": direction, "intent": intent, "hostile": hostile, "peace": peace}
+
     def _propose_influence_action(self, request: NeuralRequest) -> dict[str, Any] | None:
-        """INFLUENCE PROVING SLICE (deterministic). If the player explicitly asks to move two
-        factions toward war or peace, propose a `set_relation` action. The mod dispatcher applies
-        `set_faction_relation`, crossing X4's own war/peace thresholds — so X4's faction AI takes
-        over from there. Deterministic + intent-gated for safety; the LLM-proposed + Stage-3-validated
-        version is the full Phase-3 build. This exists to answer the one game-gated unknown: does
-        `set_faction_relation` actually make factions hostile in-game?"""
+        """War/peace by conversation (deterministic intent gate; #169 robust parse). A DIRECTIVE ("declare
+        war on X") routes to the persuasion engine; an ACCUSATION told without asking ("X destroyed your
+        ship") routes to the rumor lane. The parser distinguishes the accused faction from sectors, aliases,
+        and the NPC's own faction."""
         text = ""
         for m in (request.messages or []):
             if str(m.get("role")) == "user":
                 text = str(m.get("content") or "").lower()
         if not text:
             return None
-        found = [f for f in self.INFLUENCE_FACTIONS if f in text]
-        # If only one faction is named, use the NPC's OWN faction as the other party — so "declare
-        # war on Argon" said to an Alliance officer means Alliance <-> Argon. Natural conversational UX.
-        if len(found) == 1:
-            npc_fac = self.memory.resolve_faction_id(
-                request.target.get("faction_id") or request.metadata.get("faction_id") or "")
-            if npc_fac and npc_fac in self.INFLUENCE_FACTIONS and npc_fac != found[0]:
-                found = [npc_fac, found[0]]
-        if len(found) < 2:
-            return None
-        hostile = any(w in text for w in ("war", "attack", "hostile", "turn against", "enemy", "fight", "destroy"))
-        peace = any(w in text for w in ("peace", "ceasefire", "ally", "befriend", "make friends", "alliance with"))
+        npc_fac = self.memory.resolve_faction_id(
+            request.target.get("faction_id") or request.metadata.get("faction_id") or "")
+        p = self._parse_influence_intent(text, npc_fac)
+        hostile, peace = p["hostile"], p["peace"]
         if not (hostile or peace):
             return None
-        # I0 (#164) — THE SEED/ASK SPLIT: a DIRECTIVE demands a decision (persuade lane, proof-gated);
-        # a STORY told without asking is a RUMOR — absorbed, credibility-scored, never decision-routed.
-        directive = any(w in text for w in ("declare", "go to war", "make peace", "strike first",
-                                            "you should", "you must", "attack them", "join", "stand down"))
-        accusation = any(w in text for w in ("destroyed", "attacked", "raided", "massacre", "mutilat",
-                                             "raped", "sabotag", "ambushed", "slaughter", "hit your",
-                                             "found a", "i saw", "i witnessed", "intel", "manifests"))
+        accused = p["accused"]
+        # Assemble the two parties: player talks TO npc ABOUT a third party → actor=npc, target=accused;
+        # if the NPC's faction is unknown, fall back to the two named factions.
+        if npc_fac and accused:
+            found = [npc_fac, accused]
+        elif len(p["named"]) >= 2:
+            found = [p["named"][0], p["named"][1]]
+        else:
+            return None
+        directive = p["intent"] == "directive"
+        accusation = p["intent"] == "accusation"
         if accusation and not directive:
             save_id = str(request.target.get("save_id") or request.metadata.get("save_id") or "")
-            npc_fac2 = self.memory.resolve_faction_id(
-                request.target.get("faction_id") or request.metadata.get("faction_id") or "")
-            accused = next((f for f in found if f != npc_fac2), None)
+            npc_fac2 = npc_fac
             if not npc_fac2 or not accused:
                 return None
             outrage = ("atrocity" if any(w in text for w in ("mutilat", "raped", "massacre", "slaughter"))

@@ -165,8 +165,56 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/ops/rumor_claims_selftest":
             self._send_json(200, self.router.rumor_claims_selftest())
             return
+        if parsed.path == "/api/config":
+            self._send_json(200, self.router.config_list())
+            return
+        if parsed.path == "/api/ops/config_selftest":
+            self._send_json(200, self.router.config_selftest())
+            return
+        if parsed.path == "/api/ops/config_preset_selftest":
+            self._send_json(200, self.router.config_preset_selftest())
+            return
+        if parsed.path == "/api/config/presets":
+            self._send_json(200, {"ok": True, "presets": list(self.router.CONFIG_PRESETS.keys())})
+            return
+        if parsed.path == "/api/ops/influence_live_selftest":
+            self._send_json(200, self.router.influence_live_selftest())
+            return
+        if parsed.path == "/api/ops/proof_job_selftest":
+            self._send_json(200, self.router.proof_job_selftest())
+            return
+        if parsed.path == "/api/ops/memory_worthiness_selftest":
+            self._send_json(200, self.router.memory_worthiness_selftest())
+            return
+        if parsed.path == "/api/ops/rumor_exposure_selftest":
+            self._send_json(200, self.router.rumor_exposure_selftest())
+            return
+        if parsed.path == "/api/ops/gossip_selftest":
+            self._send_json(200, self.router.gossip_selftest())
+            return
+        if parsed.path == "/api/ops/faction_memory_selftest":
+            self._send_json(200, self.router.faction_memory_selftest())
+            return
+        if parsed.path == "/api/ops/faction_memory_bound_selftest":
+            self._send_json(200, self.router.faction_memory_bound_selftest())
+            return
+        if parsed.path == "/api/ops/llm_meter_selftest":
+            self._send_json(200, self.router.llm_meter_selftest())
+            return
+        if parsed.path == "/api/ops/llm_gate_coverage_selftest":
+            self._send_json(200, self.router.llm_gate_coverage_selftest())
+            return
+        if parsed.path == "/api/ops/spread_rumors":
+            self._send_json(200, self.router.memory.spread_rumors(query.get("save_id", [""])[0]))
+            return
+        if parsed.path == "/api/ops/sweep_rumor_exposure":
+            self._send_json(200, self.router.memory.sweep_rumor_exposure(query.get("save_id", [""])[0]))
+            return
         if parsed.path == "/api/ops/persuasion_check_selftest":
             self._send_json(200, self.router.persuasion_check_selftest())
+            return
+        if parsed.path == "/api/ops/persuasion_toggle":
+            self._send_json(200, self.router.persuasion_toggle({"enabled": query.get("enabled", ["false"])[0]}))
             return
         if parsed.path == "/api/ops/persuasion_check":
             self._send_json(200, self.router.persuasion_check({
@@ -830,6 +878,8 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
             "/v1/build/placed": self.router.build_placed,
             "/v1/llm/budget_status": self.router.llm_budget_status,
             "/v1/llm/budget_set": self.router.llm_budget_set,
+            "/v1/config/set": self.router.config_set,
+            "/v1/config/preset": self.router.config_apply_preset,
             "/v1/llm/budget_selftest": self.router.llm_budget_selftest,
             "/v1/agreements/generate": self.router.agreements_generate,
             "/v1/agreements/generate_selftest": self.router.agreements_generate_selftest,
