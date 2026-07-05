@@ -1,5 +1,22 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #166 🚩 I5a — FALSE-FLAG WITNESS MODEL: rumors corroborated by real unsolved attacks — ✅ 2026-07-05
+- The tradecraft Ken asked for. `memory.list_unattributed_incidents` (hostile_events where
+  attacker_faction is empty/unknown — the galaxy's unsolved wrecks) + `rumor_credibility` gains a
+  **+0.20 corroboration bonus** when the listener really suffered a recent unattributed attack. THE
+  false-flag lever: stage (or find) an unattributed hit → supply the attribution in conversation →
+  the rumor rings true because there's a real wreck behind it.
+- **VALIDATED (cited, API per Ken):** rumor_claims_selftest **7/7** (new `false_flag_corroborates`:
+  staged unattributed attack on split raises the same rumor's credibility, deterministic differential) ·
+  full wall green (check 7/7 · persuasion 17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor
+  21/21 · offers 19/19) · **LIVE on game_613241888:** staged unattributed attack on Split (via
+  /v1/hostile_events) → attribution in chat ("Teladi destroyed your transport, saw their marks") →
+  split→teladi resentment **0 → 3**, and the NPC organically DEMANDED PROOF ("take your evidence to the
+  Dockmaster") — the exact I5b hook, emergent.
+- ◐ REMAINING (BACKLOG I): I5b demand_proof→real proof-JOB (create_or_update_job) + claim status flip
+  on fulfillment (the "stage the wreck a skeptic demands" loop) · robust intent parse (the live op needed
+  keyword-clean wording — "found the wreck" missed "found a"; #164 AAR issue, now biting) · I4 exposure
+  sweep · I6 gossip propagation.
 ### #165 🎲 C1b — THE HYBRID DICE: legible odds + seeded d20 + degree tiers, FLOOR-LOCKED — ✅ 2026-07-05
 - Ken's "right amount of DND" (brainstorm verdict: NOT full DND, NO stat sheet — earned history IS the
   sheet). `memory.persuasion_check`: willingness (#155/#156) first — **below floor = LOCKED, no roll**

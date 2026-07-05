@@ -3345,6 +3345,23 @@ class MemoryStore:
                  str(argument or "")[:400], time.time()))
             return int(cur.lastrowid or 0)
 
+    def list_unattributed_incidents(self, save_id: str, victim: str, window_s: float = 7200.0) -> list:
+        """I5a — the WITNESS MODEL: recent attacks on `victim` with NO known attacker (attacker_faction
+        empty/unknown). These are the galaxy's unsolved wrecks — the raw material of a false flag: a rumor
+        that NAMES an aggressor for one of these is CORROBORATED by a real event, so it's believed harder."""
+        out = []
+        v = str(victim or "").strip().lower()
+        try:
+            for e in self.list_hostile_events(save_id, window_s=window_s, limit=500):
+                if str(e.get("victim_faction") or "").lower() != v:
+                    continue
+                atk = str(e.get("attacker_faction") or "").strip().lower()
+                if atk in ("", "unknown", "?"):
+                    out.append(e)
+        except Exception:
+            pass
+        return out
+
     def rumor_credibility(self, save_id: str, listener: str, accused: str,
                           claimant: str = "player", outrage: str = "incident",
                           verifiable: bool = True) -> dict:
@@ -3358,10 +3375,18 @@ class MemoryStore:
         plaus_term = (25.0 - st) / 50.0
         base = 0.55 if verifiable else 0.40
         discount = {"atrocity": -0.08, "sabotage": -0.04}.get(outrage, 0.0)
-        score = round(max(0.0, min(1.0, 0.35 * teller_term + 0.35 * plaus_term + 0.30 * base + discount)), 4)
-        return {"credibility": score, "believed": score >= 0.45,
+        # I5a (#166) — FALSE-FLAG CORROBORATION: if the listener really did suffer a recent UNSOLVED
+        # attack, a rumor pinning it on the accused rings true (real wreck + your name on the culprit).
+        # THE false-flag lever: stage an unattributed hit, then supply the attribution in conversation.
+        corrob = 0.0
+        incidents = self.list_unattributed_incidents(save_id, listener)
+        if incidents:
+            corrob = 0.20
+        score = round(max(0.0, min(1.0, 0.35 * teller_term + 0.35 * plaus_term + 0.30 * base + discount + corrob)), 4)
+        return {"credibility": score, "believed": score >= 0.45, "corroborated": bool(incidents),
                 "factors": {"teller_trust": round(teller_term, 3), "plausibility": round(plaus_term, 3),
-                            "verifiable": verifiable, "outrage": outrage}}
+                            "verifiable": verifiable, "outrage": outrage,
+                            "unsolved_incidents": len(incidents)}}
 
     # --- C1b (#165): hybrid dice — legible odds + seeded d20 + degree tiers, FLOOR-LOCKED ------------
     def _reputation_modifier(self, save_id: str, faction_id: str, arguer: str = "player") -> dict:

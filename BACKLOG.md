@@ -376,6 +376,12 @@ the failing check name / first trace line, not just "unreachable") logged below 
   asserting every add_world_event kind emitted at importance≥3 appears in narrator _WORTHY_TYPES.
 
 ## Small / cleanup
+- `spec'd` (#166 demo): OBSERVABILITY GAP — `/api/relationships` (canon-merged) reports a DIFFERENT
+  resentment than the engine's raw `relationships` table that `get_relationship`/willingness read. A
+  false-flag demo on antigone→paranid showed API resent "0" while the engine already had 9 → the tipping
+  point couldn't be shown (pair was pre-poisoned + at anti-spiral cap). Fix: one authoritative resentment
+  surface, or make /api/relationships expose BOTH canon and raw. Also: anti-spiral daily cap (~+9) blocks
+  a clean tipping-point demo — a `?reset_emotions=` or throwaway-pair dev affordance would help.
 - `spec'd` (#163): D2 envelope must also gate the /api/ops/persuade dev door (cooldown+daily live only
   in the chat seam today — probes bypassed them).
 - `spec'd` (#161 probe): persuasion refusal reasons must be DIRECTION-AWARE (friendly-ask + low-fatigue

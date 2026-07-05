@@ -6912,6 +6912,13 @@ class NeuralRouter:
             # 1: credibility — plausible atrocity from a neutral teller against a disliked target lands
             c = store.rumor_credibility(sid, "split", "argon", outrage="atrocity", verifiable=False)
             chk("credibility_scored", isinstance(c.get("credibility"), float), str(c))
+            # 1b (I5a #166): FALSE FLAG — an unattributed attack on split makes the same rumor land harder
+            base_cred = store.rumor_credibility(sid, "split", "argon", outrage="incident", verifiable=True).get("credibility")
+            store.add_hostile_event(sid, {"attacker_faction": "", "victim_faction": "split",
+                                          "sector": "second_contact", "magnitude": 8, "ts": time.time()})
+            ff = store.rumor_credibility(sid, "split", "argon", outrage="incident", verifiable=True)
+            chk("false_flag_corroborates", ff.get("corroborated") is True and ff.get("credibility") > base_cred,
+                f"{base_cred} -> {ff.get('credibility')}")
             # 2: believed rumor writes resentment (atrocity ×3)
             w0 = store.persuasion_willingness(sid, "split", "argon", direction="hostile").get("score")
             if c.get("believed"):
@@ -6991,6 +6998,7 @@ class NeuralRouter:
             believed = bool(cred.get("believed"))
             self.memory.record_rumor_claim(save_id, "player", npc_fac2, accused, outrage,
                                            verifiable, cred.get("credibility", 0.0), believed, text)
+            corrob = bool(cred.get("corroborated"))
             if believed:
                 mult = {"atrocity": 3, "sabotage": 2}.get(outrage, 1)
                 self.memory.adjust_relationship(save_id, npc_fac2, accused,
@@ -7003,7 +7011,8 @@ class NeuralRouter:
                                                 importance=2, source="rumor")
                 except Exception:
                     pass
-                return {"__dialogue": f"[The report lands — {npc_fac2.title()} anger toward {accused.title()} deepens.]"}
+                tail = " — it matches wreckage they already found" if corrob else ""
+                return {"__dialogue": f"[The report lands{tail}; {npc_fac2.title()} anger toward {accused.title()} deepens.]"}
             return {"__dialogue": f"[{npc_fac2.title()} listens, but your story finds little purchase.]"}
         # Read the CURRENT relation (live overlay over canon) and skip a redundant proposal — don't
         # offer "move toward war" to factions already at war. Uses the world-model we keep in sync.
