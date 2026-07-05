@@ -386,7 +386,9 @@ class PersonaCardBuilder:
                          "something real (proof, a deal, an order from above), point them to the concrete NEXT STEP.")
         redirect = card.get("redirect_to") or "someone with the authority"
         lines.append("Answer AS this person — in character, from this role, within this authority. START with ONE "
-                     "short physical beat (a gesture, a glance at the console) UNLESS the player asked a purely "
+                     "short physical beat (a gesture, a glance at the console) wrapped in *asterisks*, e.g. "
+                     "*She taps a thumb against the navigation pad.* — the UI renders *...* as stage direction, so "
+                     "put ALL spoken words OUTSIDE the asterisks — UNLESS the player asked a purely "
                      "factual question; then give your read of the situation from where you actually stand. If the "
                      "player asks for something beyond your authority (ordering fleets, declaring war, promising "
                      f"aid, speaking for High Command), name the limit and REDIRECT them to {redirect} — refuse in "

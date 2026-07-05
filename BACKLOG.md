@@ -159,6 +159,28 @@ the failing check name / first trace line, not just "unreachable") logged below 
     panel browser-confirmed). **W1-W5 ALL BUILT.** Remaining W items: `war_industry_enabled` cadence flip
     after the first LIVE placement is observed (organic force demand) · supply demand scaled by order size
     (#151 pick) · galaxy topology (W-adjacent).
+- **⭐ UNIFIED DESIGN SPEC (2026-07-04, ROADMAP #157): `F:\StarForge\wiki\x4-neural-link\
+  unified-design-spec.md` is now the CANON consolidation of the five design docs — build-order table
+  §11 (N-1…J-1). New work in the N/E/P/S/G/M/J lanes cites ITS sections; keystone B's D/T/P/S chains
+  remain the player-experience umbrella (C chain = §6's presentation layer; P chain = §7's autonomous
+  lane; T chain = §6/P-3).** First buildable unit: **N-1** (agreements schema extension + event history
+  + expiry sweep).
+- **WE — WORLD-EVENT ENRICHMENT (spec'd 2026-07-05 from Ken's World Event Update doc — a CONFIRMED live
+  defect: world_events stores flattened prose w/ empty metadata; dashboard shows raw 110-char rows, not
+  narrator articles). Extends unified-spec §9; R2 discipline (extend, never parallel). NEXT BUILDABLE
+  after the C-deferral — this is bridge work, no UI dependency:**
+  - WE-1 `spec'd` SCHEMA: extend world_events (title, cause, consequence, quote, related_job/agreement/
+    conflict ids, evidence_json, status, expires_at, narrated_at) + new world_articles table (headline,
+    body, consequence, quote, category, participants, cluster key, published flag).
+  - WE-2 `spec'd` STRUCTURED EMITTERS: job market + negotiations + OPORD lifecycle transitions emit
+    STRUCTURED events (participants/location/cause/links), never prose-first; backfill the empty-metadata
+    writers found in the diagnosis.
+  - WE-3 `spec'd` PRESENTATION SPLIT: dashboard World Events panel + logbook + NPC memory feeds read
+    ARTICLES (narrator output), never raw rows; raw rows stay as the audit substrate. Dedup + aging.
+  - WE-4 `spec'd` CRISIS LANE (from the Bannerlord Translation doc's disease→X4 conversion; optional,
+    behind flag): X4-first crisis events — reactor leak, Xenon malware outbreak, workforce sickness,
+    quarantine lockdown, medical-supply shortage — each a structured event + narrator arc + job/negotiation
+    hooks through the standard transaction doors. New content, no new architecture.
 - **B — BLUEPRINT COMPLETION (the final 25% — spec'd 2026-07-02 from the §27 gap audit, ROADMAP #154).**
   Source docs: X4_AI_Influence_Blueprint2.md §27 Definition of Done + the feasibility report. Audit verdict:
   strategic half ~90% built+proven; person-first social half ~35%. Four chains, in value order (Ken's
@@ -167,8 +189,22 @@ the failing check name / first trace line, not just "unreachable") logged below 
     into a war immediately" (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
     models — the chat pipeline (npc_complete), the negotiation door (submit_negotiation_intent + agreements),
     the ported dynamicwardiplomacy relation model, relations_sync, and the action whitelist. Never free-form.
-    - ~~D1~~ ✅ bridge 2026-07-04 → ROADMAP #155 (persuasion_selftest 12/12; refusals never reach the LLM;
-      DARK behind `persuasion_enabled`; manual door /api/ops/persuade). Chat wiring + tones → C2.
+    - ~~D1~~ ✅ bridge 2026-07-04 → ROADMAP #155 (persuasion_selftest 17/17 after C1 tones #156; refusals
+      never reach the LLM; DARK behind `persuasion_enabled`; manual door /api/ops/persuade&tone=).
+    - **⭐ D3-BRIDGE `spec'd — ACTIVE NEXT (Ken 2026-07-05: "persuading a faction into war… sounds more
+      interesting than I gave it credit for"; NO UI dependency — pure bridge):** wire persuade() into the
+      LIVE CHAT path. When the player's message to a FACTION-AUTHORITY persona (rep/High Command only —
+      §6 authority model; a mechanic can't broker war) contains a relation ask, the chat handler routes
+      it: (a) deterministic intent gate — detect ask + target + direction (declare war on X / make peace
+      with X / stand down); grounded parse, no LLM classify call; (b) persuasion_willingness(tone from
+      C1: the message's approach reads as charm/intimidate/bribe/neutral) → unwilling = the NPC's REPLY
+      IS the in-character refusal (dialogue from the willingness reason — zero extra LLM cost); (c)
+      willing → decide() agree/refuse/demand_proof; agree → validated banded move through the PROVEN
+      actuation path; demand_proof → counter-creates a JOB (the "bring ships or bring proof" moment —
+      §7.6 proof-task pattern). (d) D2 envelope in the same unit: per-(faction,target) cooldown + daily
+      persuasion budget + the ±5/±25 bands already enforced. Selftest per branch; then KEN FLIPS
+      `persuasion_enabled` and talks the Alliance toward war IN THE WHEEL — the experience gate that
+      flips D ✅ and makes the Bannerlord benchmark real.
     - D2 `spec'd` HOSTILITY ENVELOPE: bounded relation delta with per-faction caps, cooldowns, daily budget,
       kill switch; DARK behind `persuasion_enabled` (default false). Scene-scale hostility first (a booster,
       not instant total war); full war declaration only at the envelope's proven edge.
@@ -199,10 +235,16 @@ the failing check name / first trace line, not just "unreachable") logged below 
       window, no button stack. Every turn: NPC line → 3-6 tone-tagged wedges (suggest() per-turn, grounded
       in running conversation + willingness) → pick a wedge → NPC responds → NEW wheel. Free-text demoted to
       one wedge ("say something else…"); persuasion wedges route through persuade(tone) with C1b odds shown.
-      - C2a `spec'd` RESEARCH FIRST (#149 catdat route): extract the NATIVE radial implementation (gamepad
-        interact wheel / HUD radial Lua in ui.cat) — is it reusable/moddable from our UIX addon, or do we
-        draw our own radial (kuertee UIX widget canvas)? Ground the wheel on Egosoft's own geometry before
-        inventing one. Deliverable: recipe note with file:line citations + a decided approach.
+      - ~~C2a~~ ✅ 2026-07-05 → ROADMAP #158 (no native radial exists — drew our own; positioned-tables
+        recipe with file:line cites; ONE-FRAME-PER-LAYER engine lesson banked).
+      - C2 v1-v3 ◐ EXECUTION-PROVEN 2026-07-05 → ROADMAP #158 + #159 (v3 = Ken's final shape: native
+        wheel resident across turns, invisible output-only overlay, ME palette, *asterisk* stage
+        direction, input-in-slot on option 4). REMAINING: Ken's EXPERIENCE verdict · C2-POLISH unit:
+        `open_conversation_menu` signature research → wheel re-render on reply (kills label lag + late
+        type-slot restore) · empty-SEND feedback · END placement · then C1b odds on stakes wedges.
+        **DEFERRED (Ken 2026-07-05: "that is UI work we can do later") — the whole C2-POLISH unit +
+        remaining C-chain UI parks here until called; non-UI lanes (C1b engine half, N/E/P/S, unified
+        spec phases) take priority.**
       EXPERIENCE gate: Ken holds an entire conversation wheel-only, radial on screen.
     - C3 `spec'd` DIALOGUE TREE STATE (serves C2): multi-turn conversation state in the BRIDGE (node/branch
       per conversation_id; flags → whitelisted effects only). Interrupt prompts as timed ui events (ME2).

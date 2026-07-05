@@ -1,5 +1,77 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #159 🎭 C2 v2+v3 — THE ME CONVERSATION EXPERIENCE, KEN-DIRECTED LIVE ITERATION — ✅ execution 2026-07-05
+- **Five design iterations in one live session, each deployed + verified in-game within minutes (Ken
+  directing from screenshots, agent driving code + computer-use validation):**
+  (1) v2 INVISIBLE OVERLAY — box killed; pure floating text above the NATIVE conversation wheel (which
+  now stays open across turns: Pick_N cues re-add choices); (2) blur killed (`blurBackground=false`,
+  the interactmenu.lua:3629 flag) + text block seated directly above the wheel; (3) ME PALETTE — target
+  speaks ORANGE, player GREEN, mood tints override; END button added; (4) STAGE DIRECTION — persona
+  prompt now mandates *asterisk-wrapped* physical beats (persona.py §prompt-contract, selftest-safe);
+  renderer splits *…* spans into muted-lavender italic rows vs orange speech (Player2-app look);
+  (5) v3 INPUT-IN-PLACE — overlay is OUTPUT-ONLY; wheel option 4 summons the box AT ITS OWN SLOT
+  (Pick_typed omits its re-add + raises AIChat.starttyping; positioned table at the option-4 position);
+  Enter/SEND dismisses back to pure output.
+- **REGRESSION found by Ken + fixed:** native-wheel labels stopped following the conversation (refresh
+  only fired on Speak_menu open) → every reply now re-posts the suggestion batch to MD State. Known
+  residual: labels render at pick-time (one-exchange lag) and the type-slot label returns one pick late —
+  BOTH resolve via `open_conversation_menu` re-render on reply (action confirmed in common.xsd; signature
+  research = next unit).
+- **VALIDATED (cited):** computer-use drives end-to-end — /refreshmd + /reloadui live · wheel + overlay
+  COEXIST unblurred (screenshots) · stage-direction/speech two-tone rendering confirmed · contextual
+  labels confirmed across turns (logistics/shift-status options following the thread) · NPC memory
+  cross-referenced a prior thread unprompted (Lieutenant Vex) · v3 box-in-slot confirmed on screen.
+  **UX findings from the player-seat drive:** empty SEND is a silent no-op (needs feedback) · END
+  button placement floats awkwardly (polish). ◐ EXPERIENCE gate: Ken's full wheel-only conversation
+  verdict. Tooling note: agent clipboard-typing can't feed X4 editboxes — typed-path validated
+  historically + mechanically, not by agent keystrokes.
+
+### #158 🎡 C2a + C2 v1 — THE CONVERSATION WHEEL, LIVE IN-GAME — ✅ execution-gate 2026-07-05
+- **C2a research (grounded, closes the reuse-vs-draw question):** X4 ships NO native radial widget —
+  extracted `menu_interactmenu.xpl` (414KB, from kuertee subst cat) is a rectangular list, `helper.xpl`
+  has zero polar math. Verdict: DRAW OUR OWN. Recipe: positioned tables inside ONE frame
+  (interactmenu.lua:3745/:3846 pattern — addTable{x=,y=,backgroundID="solid"}).
+- **C2 v1 (aic_menu.lua display() rewritten):** the box is DEAD. Hub at center (speaker + latest NPC
+  line + pending player line dimmed while "thinking"); three conversation wedges on the left arc
+  (150/180/210°), Type-my-own + Goodbye on the right (30/330°); typing dock opt-in below hub;
+  pending-action Confirm/Decline become wheel wedges. **ENGINE LESSON (cost one round, banked): ONE
+  FRAME PER LAYER — helper.lua:4247 `menu.frames[layer]=frameid`; each display() EVICTS the prior
+  frame. Six-frame v0 rendered exactly one surviving wedge; single-frame + positioned tables fixed it.**
+- **VALIDATED (cited, computer-use driven end-to-end):** /reloadui live → Speak to AI on a real Teladi
+  manager → native opener arc (our ME-wheel openers injected) → WHEEL rendered (screenshot: hub +
+  5 wedges, NPC visible through blur, zero debuglog lua errors) → **wedge CLICK sent the full LLM line
+  ("minor dents on the port side — from the Argon skirmish? shield emitters affected?") → in-character
+  grounded reply ANSWERING it ("dents are from the Argon patrol skirmish… emitters within tolerances")
+  → wheel refreshed with three NEW contextual follow-ups.** Full turn loop inside the wheel, proven.
+- ◐ EXPERIENCE gate = Ken holds a full conversation wheel-only. Polish backlog: wedge/hub spacing at
+  150°, wedge styling (rectangles → arc feel), opener handoff (native arc → our wheel) smoothing,
+  close-X sits at screen corner (full-view frame).
+
+### #157 📜 UNIFIED DESIGN SPEC — five documents consolidated, contradiction-free — ✅ doc 2026-07-04
+- Ken supplied five design docs (Negotiations · Codex_Feedback2 · Economy Update · Gameplay Changes ·
+  Job_Market) and ordered a single unified spec, multi-pass, no contradictions, direction-aligned.
+  **Delivered: `F:\StarForge\wiki\x4-neural-link\unified-design-spec.md`** — 14 sections + a build-order
+  table (19 phases N/E/P/S/G/M/J), every subsystem marked SHIPPED/PARTIAL/SPEC'D with citations.
+- **Three contradictions resolved in §0:** R1 acceptance authority (valuation = deterministic floor +
+  advisory; Player2 keeps the in-set choice per ADR-001 — below-floor never reaches an LLM, the #155
+  willingness pattern generalized) · R2 no parallel negotiation schema (EXTEND agreements per NF1) ·
+  R3 omniscient truth-state with a persona knowledge-scope filter at prompt-build only.
+- **VALIDATED (cited):** LIGHT-lane doc task — pass 1 full draft · pass 2 per-source coverage sweep
+  (4 gaps found and patched: prompt-quality dimensions, economy warning states, Tier-2 verb candidates,
+  personnel_exchange term) · pass 3 contradiction scan clean. Assessment grounding: greps confirmed
+  counteroffer engine absent, classify_player_role/PersonaCardBuilder/upsert_social_relation present.
+- **ADDENDUM 2 (Ken-ordered loop, passes 5-7 → CONVERGED):** pass 5 (field/scope hunt) +4 · pass 6
+  (direction-alignment vs live ROADMAP/BACKLOG — docs predate the governor/#142/ADR-003 rails; added
+  LLM-spend constitution §1.8, executable-claim constraint §4, records boundary) +3 · pass 7 (clean
+  read) +2 wording-only. Find series 4→7→4→3→2 with falling severity; loop CLOSED per Ken's criterion
+  (full coverage + zero direction contradictions). Appendix A carries the complete audit trail.
+- **ADDENDUM (Ken-ordered pass 4, line-level re-read): 7 more misses found + patched** — enforced
+  dedupe (partial unique index) · proposer/recipient ACTORS on deals · social-edge publicity + narrative
+  anchor · entity normalization as Vigilant rule 2 · vanilla omniscient MD primitives as E-1 recipes ·
+  NPC-initiated authority events (the upward lane) · claimant-type granularity. Miss-pattern recorded in
+  the spec's new **Appendix A coverage ledger**: consolidation shed (a) enforcement mechanisms inside
+  schema blocks and (b) once-mentioned prose items without headings. Both ledgers updated.
+
 ### #156 🎭 C1 — TONE ENGINE: charm/intimidate/bribe over the four-axis ledger + backfire — ✅ bridge 2026-07-04
 - **The ME conversion's first working piece:** `persuasion_willingness` gains `tone` — the tone picks WHICH
   ledger axis is the player's leverage. Charm/neutral reads TRUST; intimidate reads FEAR (dampened by
