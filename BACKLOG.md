@@ -165,6 +165,53 @@ the failing check name / first trace line, not just "unreachable") logged below 
   remain the player-experience umbrella (C chain = §6's presentation layer; P chain = §7's autonomous
   lane; T chain = §6/P-3).** First buildable unit: **N-1** (agreements schema extension + event history
   + expiry sweep).
+- **I — INTRIGUE: rumors, espionage, false flags (Ken 2026-07-05: "these things are important, even if
+  they are lies"). CONSTITUTIONAL KEY: prose ≠ truth, but BELIEF IS STATE — a lie creates a CLAIM record
+  consumed by existing machinery (emotions, assessments, deciders); validators/relations never touched
+  directly. Lying works, lying costs, exposure brands you.**
+  - **I0 `spec'd` THE SEED/ASK DISTINCTION (Ken 2026-07-05 + #163's empirical proof — THE key design):**
+    ASK = demands a decision now → routes to persuade/decide → proof demanded (#163: Split refused
+    fabricated intel). SEED = a rumor TOLD, nothing asked → claim recorded, credibility-scored,
+    absorbed into memory + bounded emotion deltas + world_event(kind=rumor) — NO decision, NO proof
+    gate. Seeds accumulate; the EXISTING autonomous loop (L3 grudges → review_faction pressures → war
+    phases) then produces the war ON ITS OWN. Bannerlord parity achieved the honest way: their rumors
+    skip verification entirely; ours adds credibility + exposure so lying is a GAME, not a cheat.
+    Chat intent split: accusation-with-ask → persuade lane; report/story-without-ask → rumor lane.
+  - I0b `spec'd` VERIFIABILITY + OUTRAGE CLASSES (from Ken's "comms-blocked region" example):
+    every claim carries verifiability — UNVERIFIABLE (dead zones, no witnesses): believed weaker,
+    decays slower, near exposure-proof · VERIFIABLE: hits harder, checked fast vs the truth ledger,
+    high exposure stakes. Outrage classes (atrocity > sabotage > fleet movement > trade slight):
+    multiplier on resentment/fear deltas AND on the exposure penalty when disproven — the atrocity lie
+    is the strongest poison and the career-ender when caught.
+  - I1 `spec'd` CLAIM STORE: claims(save, claimant, told_to, accused, alleged_event_type, sector, ts,
+    credibility, status: unverified/believed/disproven/expired, evidence_refs). Player chat asks route
+    here (extends the D3 intent seam: accusation intents).
+  - I2 `spec'd` CREDIBILITY ENGINE (deterministic, #155 pattern): claimant trust + plausibility vs the
+    REAL hostile_events/relations ledger (accused active nearby? any matching unattributed incident?) +
+    tone + prior-lie history. Below floor = disbelieved to your face.
+  - I3 `spec'd` BELIEF CONSUMPTION: believed claims emit BOUNDED emotion deltas (L3 grudge system) and
+    enter assessments as LOW-CONFIDENCE evidence (weight scaled by credibility) — tilting patrols,
+    contracts, war pressure through the standard pipeline. Never a direct relation write.
+  - I4 `spec'd` VERIFICATION + EXPOSURE SWEEP: periodic check vs the truth ledger; unsupported claims
+    decay/expire; DISPROVEN → trust crash + resentment + player_role 'deceiver' + narrator scandal
+    (rumor-vs-confirmed distinction per spec §9). Repeat liars face credibility floors.
+  - I5 `spec'd` WITNESS MODEL + FALSE FLAGS: attacks with no friendly sensor nearby record
+    attacker=UNKNOWN in hostile_events; rumors SUPPLY attribution for unattributed incidents (the
+    false-flag loop: manufacture incident → name your enemy → recognition pipeline reacts). NPC
+    factions may later use the same lane (P-chain espionage).
+  - **CANONICAL ACCEPTANCE SCENARIO (Ken 2026-07-05): player says "I bring intel that the Argon are
+    sending fleets to destroy you."** → claim recorded (accused=argon, type=fleet_threat) → credibility
+    vs TRUTH ledger (real fleet census deltas + Argon presence near listener's sectors + standing +
+    player trust/lie history; nothing nearby = disbelieved IN CHARACTER off the console) → believed:
+    fear/resentment up (bounded) + LOW-CONFIDENCE threat evidence into assessments → defensive
+    force_requests (feeds WAR INDUSTRY — keels laid against a phantom) + border patrols → their REAL
+    mobilization may trip Argon's own threat recognition = the spiral, emergent, no forced war →
+    verification sweep: no fleets ever come → disproven → trust crash + 'deceiver' role + narrator
+    scandal + credibility floor. TRUE intel confirmed instead → trust surge, informant career. Selftest
+    covers both forks + the disbelief-at-the-door fork.
+  - I6 `spec'd` GOSSIP PROPAGATION: claims spread via social-graph publicity + blueprint §13.5 delays
+    (witnessed → same faction → allies → rumor), so a lie told on one station takes time to reach High
+    Command — and mutates who believes what.
 - **WE — WORLD-EVENT ENRICHMENT (spec'd 2026-07-05 from Ken's World Event Update doc — a CONFIRMED live
   defect: world_events stores flattened prose w/ empty metadata; dashboard shows raw 110-char rows, not
   narrator articles). Extends unified-spec §9; R2 discipline (extend, never parallel). NEXT BUILDABLE
@@ -329,6 +376,14 @@ the failing check name / first trace line, not just "unreachable") logged below 
   asserting every add_world_event kind emitted at importance≥3 appears in narrator _WORTHY_TYPES.
 
 ## Small / cleanup
+- `spec'd` (#163): D2 envelope must also gate the /api/ops/persuade dev door (cooldown+daily live only
+  in the chat seam today — probes bypassed them).
+- `spec'd` (#161 probe): persuasion refusal reasons must be DIRECTION-AWARE (friendly-ask + low-fatigue
+  currently prints the hostile-ask wording, inverted meaning). Per-direction reason map in
+  persuasion_willingness + one selftest check per direction.
+- `spec'd` (#160 ◐): demand_proof → REAL proof-job via the job door (spec §7.6) · hard authority-role
+  gate on persuasion intents (deferred until T-chain personas carry machine-readable authority — today
+  the persona redirect prose + engine verdict coexist, playability preserved).
 - `spec'd` (AAR #125): /api routes requiring save_id should 400 on empty instead of silently matching nothing
   (WHERE save_id='' returned [] — looked like "no jobs" during live-defect triage), or default to the
   most-recently-active save from /api/memory/saves.

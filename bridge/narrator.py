@@ -41,7 +41,7 @@ _WORTHY_TYPES = {"battle", "war", "conflict", "diplomatic", "sector_change", "ec
 
 # #150: kinds DELIBERATELY excluded from history — declared, not silent (the coverage gate accepts these).
 # reaction = L3 emotional-opinion rows; opinions are NPC voice, not world history (module docstring rule).
-_DELIBERATELY_UNWORTHY = {"reaction"}
+_DELIBERATELY_UNWORTHY = {"reaction", "rumor"}  # I0 (#164): rumors are NOT history until confirmed
 _SKIP_SOURCES = {"reaction"}          # the L3 emotional-reaction rows are opinions, not history
 _MIN_IMPORTANCE = 3                   # only meaningful events become articles
 # Thematic topic (Codex output has category:"Political" etc.) — distinct from the 'news' logbook tab.

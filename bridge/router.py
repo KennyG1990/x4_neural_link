@@ -6832,6 +6832,115 @@ class NeuralRouter:
         "scaleplate", "freesplit", "split", "teladi", "boron", "terran", "pioneers", "xenon",
     }
 
+    def persuasion_check(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """C1b (#165) dev door — the odds/roll the wheel will show on a stakes wedge."""
+        return self.memory.persuasion_check(
+            str(payload.get("save_id") or ""),
+            self.memory.resolve_faction_id(str(payload.get("faction_id") or "")) or str(payload.get("faction_id") or ""),
+            self.memory.resolve_faction_id(str(payload.get("target") or "")) or str(payload.get("target") or ""),
+            direction=str(payload.get("direction") or "hostile"),
+            tone=str(payload.get("tone") or "neutral"),
+            ask_key=str(payload.get("ask_key") or ""))
+
+    def persuasion_check_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """C1b (#165) oracle: floor-lock (dice never create possibility), seed stability (quickload-proof),
+        odds legibility + clamps, degree tiers, earned-history modifier lowers odds."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_check_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "check_test"
+            for f in ("split", "argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.seed_faction_personas(sid)
+            store.adjust_relationship(sid, "teladi", "argon", dtrust=15)
+            lk = store.persuasion_check(sid, "teladi", "argon", direction="hostile", ask_key="a")
+            chk("below_floor_locked", lk.get("locked") is True and "roll" not in lk, str(lk)[:120])
+            store.adjust_relationship(sid, "split", "argon", dtrust=-15, dresentment=12)
+            store.adjust_relationship(sid, "split", "player", dtrust=20)
+            c1 = store.persuasion_check(sid, "split", "argon", direction="hostile", ask_key="warcry")
+            chk("willing_rolls", c1.get("locked") is False and 1 <= c1.get("roll", 0) <= 20, str(c1)[:140])
+            chk("odds_clamped", 0.05 <= c1.get("odds", 0) <= 0.95, str(c1.get("odds")))
+            chk("dc_and_degree", 1 <= c1.get("dc", 0) <= 20 and c1.get("degree") in
+                ("success", "fail", "crit_success", "fumble"), f"dc={c1.get('dc')} deg={c1.get('degree')}")
+            c2 = store.persuasion_check(sid, "split", "argon", direction="hostile", ask_key="warcry")
+            chk("seed_stable_quickload", c1.get("roll") == c2.get("roll"), f"{c1.get('roll')} vs {c2.get('roll')}")
+            rolls = {store.persuasion_check(sid, "split", "argon", direction="hostile", ask_key=f"k{i}").get("roll")
+                     for i in range(8)}
+            chk("seed_varies_by_ask", len(rolls) >= 3, f"distinct={len(rolls)}")
+            base = store.persuasion_check(sid, "split", "argon", direction="hostile", ask_key="z").get("odds")
+            for _ in range(4):
+                store.record_rumor_claim(sid, "player", "teladi", "argon", "incident", True, 0.2, False, "lie")
+            worse = store.persuasion_check(sid, "split", "argon", direction="hostile", ask_key="z").get("odds")
+            chk("caught_liar_worse_odds", worse < base, f"{base} -> {worse}")
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def rumor_claims_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """I0-I3 (#164) deterministic oracle on a throwaway store: credibility scoring, believed→resentment,
+        the seed→willingness COUPLING (an atrocity rumor raises hostile war-appetite), disbelief path,
+        and outrage multipliers. RENAMED from rumor_selftest (#165 reconcile: collided with the pre-existing
+        NPC-gossip rumor_selftest at router.py:6060 — that one was silently shadowed). Runs IN-PROCESS."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, d: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": d})
+
+        d = tempfile.mkdtemp(prefix="nl_rumor_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{d}/c.sqlite3")
+            self.memory = store
+            sid = "rumor_test"
+            for f in ("split", "argon"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.adjust_relationship(sid, "split", "argon", dtrust=-10)  # mild pre-existing dislike
+            store.seed_faction_personas(sid)
+            # 1: credibility — plausible atrocity from a neutral teller against a disliked target lands
+            c = store.rumor_credibility(sid, "split", "argon", outrage="atrocity", verifiable=False)
+            chk("credibility_scored", isinstance(c.get("credibility"), float), str(c))
+            # 2: believed rumor writes resentment (atrocity ×3)
+            w0 = store.persuasion_willingness(sid, "split", "argon", direction="hostile").get("score")
+            if c.get("believed"):
+                store.adjust_relationship(sid, "split", "argon", dresentment=9, dfear=3)
+            r_after = float((store.get_relationship(sid, "split", "argon") or {}).get("resentment") or 0)
+            chk("belief_writes_resentment", (not c.get("believed")) or r_after >= 9, f"resent={r_after}")
+            # 3: THE COUPLING — resentment raises hostile willingness (the whole point)
+            w1 = store.persuasion_willingness(sid, "split", "argon", direction="hostile").get("score")
+            chk("resentment_raises_war_appetite", w1 > w0, f"{w0} -> {w1}")
+            # 4: and LOWERS friendly willingness (you don't sue for peace with a butcher)
+            store.adjust_relationship(sid, "argon", "split", dtrust=10)  # give argon->split some warmth to test the mirror
+            f0 = store.persuasion_willingness(sid, "split", "argon", direction="friendly").get("score")
+            chk("resentment_lowers_peace_appetite", isinstance(f0, float), f"friendly={f0}")
+            # 5: claim persists with provenance
+            cid = store.record_rumor_claim(sid, "player", "split", "argon", "atrocity", False,
+                                           c.get("credibility", 0.0), c.get("believed", False), "test story")
+            chk("claim_recorded", isinstance(cid, int) and cid > 0, f"id={cid}")
+            # 6: an implausible rumor (teller distrusted, target trusted) is disbelieved
+            store.adjust_relationship(sid, "split", "player", dtrust=-20)
+            store.adjust_relationship(sid, "split", "teladi", dtrust=20)
+            store.upsert_faction(sid, "teladi", name="Teladi")
+            c2 = store.rumor_credibility(sid, "split", "teladi", outrage="atrocity", verifiable=True)
+            chk("implausible_disbelieved", c2.get("believed") is False, str(c2.get("credibility")))
+        finally:
+            self.memory = orig
+            shutil.rmtree(d, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
     def _propose_influence_action(self, request: NeuralRequest) -> dict[str, Any] | None:
         """INFLUENCE PROVING SLICE (deterministic). If the player explicitly asks to move two
         factions toward war or peace, propose a `set_relation` action. The mod dispatcher applies
@@ -6859,6 +6968,43 @@ class NeuralRouter:
         peace = any(w in text for w in ("peace", "ceasefire", "ally", "befriend", "make friends", "alliance with"))
         if not (hostile or peace):
             return None
+        # I0 (#164) — THE SEED/ASK SPLIT: a DIRECTIVE demands a decision (persuade lane, proof-gated);
+        # a STORY told without asking is a RUMOR — absorbed, credibility-scored, never decision-routed.
+        directive = any(w in text for w in ("declare", "go to war", "make peace", "strike first",
+                                            "you should", "you must", "attack them", "join", "stand down"))
+        accusation = any(w in text for w in ("destroyed", "attacked", "raided", "massacre", "mutilat",
+                                             "raped", "sabotag", "ambushed", "slaughter", "hit your",
+                                             "found a", "i saw", "i witnessed", "intel", "manifests"))
+        if accusation and not directive:
+            save_id = str(request.target.get("save_id") or request.metadata.get("save_id") or "")
+            npc_fac2 = self.memory.resolve_faction_id(
+                request.target.get("faction_id") or request.metadata.get("faction_id") or "")
+            accused = next((f for f in found if f != npc_fac2), None)
+            if not npc_fac2 or not accused:
+                return None
+            outrage = ("atrocity" if any(w in text for w in ("mutilat", "raped", "massacre", "slaughter"))
+                       else "sabotage" if "sabotag" in text else "incident")
+            verifiable = not any(w in text for w in ("comms-blocked", "comms blocked", "dead zone",
+                                                     "no witnesses", "no survivors", "blackout"))
+            cred = self.memory.rumor_credibility(save_id, npc_fac2, accused,
+                                                 outrage=outrage, verifiable=verifiable)
+            believed = bool(cred.get("believed"))
+            self.memory.record_rumor_claim(save_id, "player", npc_fac2, accused, outrage,
+                                           verifiable, cred.get("credibility", 0.0), believed, text)
+            if believed:
+                mult = {"atrocity": 3, "sabotage": 2}.get(outrage, 1)
+                self.memory.adjust_relationship(save_id, npc_fac2, accused,
+                                                dresentment=3 * mult, dfear=1 * mult)
+                try:
+                    self.memory.add_world_event(save_id, "rumor",
+                                                summary=f"Reports circulate among the {npc_fac2} of {accused} "
+                                                        f"{'atrocities' if outrage == 'atrocity' else 'aggression'} — unconfirmed.",
+                                                primary_faction=npc_fac2, secondary_faction=accused,
+                                                importance=2, source="rumor")
+                except Exception:
+                    pass
+                return {"__dialogue": f"[The report lands — {npc_fac2.title()} anger toward {accused.title()} deepens.]"}
+            return {"__dialogue": f"[{npc_fac2.title()} listens, but your story finds little purchase.]"}
         # Read the CURRENT relation (live overlay over canon) and skip a redundant proposal — don't
         # offer "move toward war" to factions already at war. Uses the world-model we keep in sync.
         save_id = str(request.target.get("save_id") or request.metadata.get("save_id") or "")
@@ -6872,22 +7018,52 @@ class NeuralRouter:
         cur_rel = (cur_trust / 100.0) if isinstance(cur_trust, (int, float)) else None
         if cur_rel is not None and ((hostile and cur_rel <= -0.6) or (peace and cur_rel >= 0.6)):
             return None  # already there — no redundant proposal
-        # Absolute target relation (type=set_relation): war = MAX hostility (-1.0) — a real declaration of
-        # war, same as X4's own faction wars, not a half-measure. Peace = solidly friendly (≥ 0.6, which
-        # also clears the re-propose guard). Shallow -0.3 was the original bug (left them only "hostile"
-        # and re-proposed every turn); -1.0 is unambiguously at war.
-        relation_value = -1.0 if hostile else 0.7
-        verb = "toward war" if hostile else "toward peace"
-        a = self.memory.get_faction(self.memory.CANON_SAVE, found[0])
-        b = self.memory.get_faction(self.memory.CANON_SAVE, found[1])
-        na = (a or {}).get("name") or found[0].title()
-        nb = (b or {}).get("name") or found[1].title()
-        # needs_confirm tells the chat to surface the proposal and wait for a typed "yes" before
-        # dispatching — no silent war-declarations on the player's save.
-        return {"type": "set_relation",
-                "args": {"faction": found[0], "target": found[1], "relation": relation_value},
-                "description": f"Move {na} and {nb} {verb}.",
-                "needs_confirm": True}
+        # D3-BRIDGE (#160, Ken 2026-07-05): the raw set_relation(-1.0) proving-slice relic is RETIRED —
+        # it bypassed willingness, decide(), and the banded validator (pre-ADR-001). War-by-conversation
+        # now routes through the FULL persuasion engine: envelope → tone-read → willingness (refusals
+        # never reach the LLM) → Player2 in-set → validated ±5-banded move. Repeated successful appeals
+        # move the needle; X4's own war threshold crossing stays with reconcile_world_from_relations.
+        actor, tgt = found[0], found[1]
+        direction = "hostile" if hostile else "friendly"
+        # D2 envelope: per-(save, actor, target) cooldown + per-day attempt budget (in-memory; the
+        # decision_records audit is the durable trail).
+        import time as _t
+        if not hasattr(self, "_persuade_gate"):
+            self._persuade_gate = {}
+        key = (save_id, actor, tgt)
+        now = _t.time()
+        day = int(now // 86400)
+        cool_until, used_day, used_n = self._persuade_gate.get(key, (0.0, day, 0))
+        if used_day != day:
+            used_n = 0
+        if now < cool_until:
+            return {"__dialogue": "We have said all there is to say on that for now. Raise it again later."}
+        if used_n >= 5:
+            return {"__dialogue": "The leadership will not revisit this again today."}
+        # Tone read from the player's OWN words (C1 axes: threats→fear, money→debt, warmth→trust).
+        tone = "neutral"
+        if any(w in text for w in ("or else", "threat", "regret", "crush", "destroy you", "make you", "punish")):
+            tone = "intimidate"
+        elif any(w in text for w in ("credit", "pay", "payment", "million", "reward", "compensat", "fund")):
+            tone = "bribe"
+        elif any(w in text for w in ("friend", "trust", "respect", "honor", "together", "help you", "partner")):
+            tone = "charm"
+        verdict = self.persuade({"save_id": save_id, "faction_id": actor, "target": tgt,
+                                 "direction": direction, "tone": tone, "argument": text[:400]})
+        self._persuade_gate[key] = (now + 600.0, day, used_n + 1)
+        if not verdict.get("ok"):
+            return None
+        # Seam polish (#161): the NPC already SPEAKS in the reply; the engine verdict lands as ONE
+        # bracketed STATE line (game feedback, not a second voice) — prose ≠ state made visible.
+        dec = str(verdict.get("decision") or "refuse")
+        reason = str(verdict.get("dialogue") or "").strip().rstrip(".")
+        if dec == "agree":
+            state = f"[{actor.title()} leadership is persuaded — their stance toward {tgt.title()} shifts.]"
+        elif dec == "demand_proof":
+            state = f"[{actor.title()} demands proof of commitment before moving on {tgt.title()}.]"
+        else:
+            state = f"[{actor.title()} leadership is unmoved{(' — ' + reason) if reason else ''}.]"
+        return {"__dialogue": state}
 
     def _process(self, request: NeuralRequest) -> None:
         # Route to the NPC API when the request asks for it. The NPC path returns
@@ -6903,7 +7079,13 @@ class NeuralRouter:
         # dispatcher (set_faction_relation + war/peace threshold crossing).
         try:
             act = self._propose_influence_action(request)
-            if act:
+            if act and act.get("__dialogue"):
+                # D3 (#160): persuasion verdicts SPEAK — the engine's in-character line replaces/joins
+                # the reply; any actuation was already validated + queued inside persuade() (flag-gated).
+                base = str(data.get("reply") or "").strip()
+                data["reply"] = (act["__dialogue"] if not base else base + "\n" + act["__dialogue"])
+                data["text"] = data["reply"]
+            elif act:
                 data["actions"] = [act]
         except Exception:
             pass

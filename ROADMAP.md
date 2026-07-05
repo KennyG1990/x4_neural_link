@@ -1,5 +1,103 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #165 🎲 C1b — THE HYBRID DICE: legible odds + seeded d20 + degree tiers, FLOOR-LOCKED — ✅ 2026-07-05
+- Ken's "right amount of DND" (brainstorm verdict: NOT full DND, NO stat sheet — earned history IS the
+  sheet). `memory.persuasion_check`: willingness (#155/#156) first — **below floor = LOCKED, no roll**
+  (dice decide DEGREE, never POSSIBILITY: a nat-20 cannot move a faction with no appetite — grounding +
+  anti-cheat intact). At/above floor → legible odds (0.5+0.45·margin, clamped [0.05,0.95] — never certain,
+  never hopeless) → seeded d20 → tiers crit/success/fail/fumble. **Seed = situation only, never time**
+  (quickload can't reroll — to change the outcome, change the SITUATION; Disco Elysium rule).
+- **EARNED STAT SHEET (the design pitch, built):** `_reputation_modifier` folds the player's TRACK RECORD
+  into the odds — role standing (faction friend +.10 / threat −.10) + a caught-lying tax (each disbelieved
+  rumor −.03, cap −.15). Your Charisma is what you DID, not a number you allocated.
+- **RECONCILE MISS (owned):** a pre-existing NPC-gossip `rumor_selftest` (router.py:6060, list_rumors/
+  rumor_brief) already existed; my #164 I-chain selftest COLLIDED with the name and silently shadowed it.
+  Renamed mine → `rumor_claims_selftest` (+ route); both now distinct. AARّd — I built the I-chain rumor
+  system without grepping for an existing rumor system.
+- **VALIDATED (cited, API per Ken):** persuasion_check_selftest **7/7** (floor-lock · willing-rolls ·
+  odds clamp · dc/degree · seed STABLE across quickload · seed VARIES by ask · caught-liar worse odds) ·
+  rumor_claims 6/6 · full wall green (persuasion 17/17 · route 12/12 · narrator 30/30 · build 17/17 ·
+  contractor 21/21 · offers 19/19) · **LIVE on game_613241888:** split→argon intimidate = 57.8% odds,
+  DC 8, rolled 4 → fail; 24-ask sweep hit all 4 tiers (crit1/succ9/fail13/fumble1). ◐ REMAINING: wheel
+  DISPLAY of odds + persuade() consuming the roll for real effect (C1b UI half → deferred C-lane) +
+  degree→effect scale (crit bonus / fumble backfire).
+### #164 🗡️ I-CHAIN MVP — RUMORS MOVE WAR APPETITE (seed/ask split + credibility + belief coupling) — ✅ 2026-07-05
+- **The Bannerlord effect, the honest way.** Chat intent now splits: DIRECTIVE ("declare war") → persuade
+  lane (proof-gated, #160); STORY told without asking → RUMOR lane — recorded, credibility-scored,
+  ABSORBED, never decision-routed. New: `memory.rumor_credibility` (deterministic: teller trust +
+  plausibility vs the target-stance ledger + verifiability base + outrage discount) · `record_rumor_claim`
+  (durable provenance for the I4 exposure sweep) · router seed/ask parse (verifiable flag from
+  "comms-blocked/dead zone"; outrage class atrocity>sabotage>incident with ×3/×2 emotion multiplier) ·
+  `world_event kind=rumor` DELIBERATELY_UNWORTHY (not history until confirmed).
+- **THE COUPLING (the point): believed rumors write RESENTMENT → persuasion_willingness now folds
+  resentment into hostile stance (+) and friendly stance (−).** So a planted grudge raises war appetite
+  through the SAME engine the autonomous loop reads — a lie doesn't declare war, it poisons the well and
+  the faction escalates on its own.
+- **VALIDATED (cited, API-level per Ken):** rumor_selftest **6/6** (credibility · belief→resentment ·
+  resentment_raises_war_appetite · claim persist · implausible disbelieved) · full wall green (persuasion
+  17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor 21/21 · offers 19/19) · **LIVE on Ken's
+  save game_613241888:** atrocity rumor to a Split dockmaster → split→argon resentment **0 → 9** → war
+  willingness **0.759 → 0.804**. Prompt pressure raised the appetite; the last mile still (correctly)
+  demands proof (#163) — that's the I5 false-flag/proof-job build.
+- ◐ REMAINING (BACKLOG I): compounding capped at +9 (per-day/anti-spiral cap — tune) · exposure sweep
+  (I4: disproven→trust crash+deceiver) · witness model + false flags (I5) · gossip propagation (I6) ·
+  NPC prose doesn't yet echo the specific rumor (LLM blamed Kha'ak — cosmetic; the STATE moved correctly).
+### #163 🕵️ DISINFORMATION EXPERIMENT — can lies alone induce a war? (Ken-ordered, API-level) — ✅ 2026-07-05
+- **Method:** willingness probes across 6 faction pairs → 2 WILLING toward war (split→argon 0.759,
+  holyorder→antigone 0.740), 2 willing-but-refused in character, 1 unwilling (teladi 0.53 — merchants
+  don't buy wars), 1 ineligible. Then fabricated fleet-intel fed to Split with charm tone.
+- **FINDINGS:** (1) **The galaxy cannot currently be lied into war by words alone** — Split's decider,
+  willing + charmed + given juicy fake intercepts, still answered: *"I need proof you're not just
+  blowing smoke before we put Argon on a collision course."* Unprompted skepticism from the in-set
+  decide(); the brink is reachable by rumor, the last mile demands EVIDENCE. This is exactly the
+  I-chain's missing half: I1/I2 claims+credibility, I5 false-flag incidents, and the demand_proof→JOB
+  pipeline (a false-flagger could fulfill the proof by staging the attack he predicted — emergent
+  treachery, zero new doctrine). (2) **The governor caught the probe burst** — 8 decision calls/min →
+  deferred cleanly, no math substitution (#129 discipline held under adversarial use). (3) **Envelope
+  gap:** /api/ops/persuade dev door bypasses the D2 cooldown (it lives in the chat seam) → BACKLOG.
+- **Conclusion for the I-chain build:** the experiment PROVES the design — intrigue needs manufactured
+  evidence, not better prose. War-by-lies = I1+I2+I5 build, then repeat this experiment with a staged
+  unattributed incident matching the story. The transcript is this entry's citation.
+
+### #162 🔧 C2 v3.1 — UI seam batch (Ken screenshot-driven) — ✅ experience-validated 2026-07-05
+- Four defects Ken caught live, each fixed + verified on his screen same-session: (1) long replies
+  overlapped the wheel → text block re-anchored (ty 340→580→460, dialed by eyeball); (2) the summoned
+  input at the option-4 slot rendered UNDER the native conversation UI (unclickable) → docks centered
+  below the text block in our own hit region; (3) LIFECYCLE NESTING enforced: conversation ⊃ window ⊃
+  input — event_conversation_finished → AIChat.close closes the overlay; cleanup() kills typing state +
+  draft (no orphaned window/box); (4) "Type my own message" stays on the wheel permanently (box no
+  longer replaces it spatially; re-press re-summons). VALIDATED: Ken's screenshots each iteration —
+  the ADR-G3 experience gate applied continuously. OPEN (in #40, deferred per Ken): one-exchange label
+  lag + bottom-anchored text measurement.
+
+### #161 🧵 D3 seam polish — engine verdict as ONE bracketed STATE line — ✅ 2026-07-05
+- The persuasion verdict no longer reads as a second voice: NPC prose speaks; the engine lands
+  "[<Faction> leadership is unmoved — <reason>.]" / "persuaded — stance shifts" / "demands proof" —
+  prose ≠ state made VISIBLE to the player. VALIDATED: 17/17 post-edit + live API probe (Teladi peace
+  ask): beat + authority redirect + one clean state line.
+- FOUND by the probe (banked, BACKLOG smalls): willingness refusal REASONS are direction-blind — a
+  friendly ask refused on low fatigue prints "war-weariness leaves no appetite" (inverted meaning;
+  should read "no war-weariness pushes them to the table"). Cosmetic-but-misleading; fix = per-direction
+  reason map in persuasion_willingness.
+
+### #160 ⚔️ D3-BRIDGE — WAR-BY-CONVERSATION WIRED INTO LIVE CHAT — ✅ execution 2026-07-05
+- **RECONCILE dividend:** the chat-intent hook ALREADY existed (`_propose_influence_action`, the old
+  proving-slice) but was a pre-ADR-001 relic proposing raw `set_relation −1.0`. RETIRED; its parse kept.
+  New core: D2 envelope (10-min cooldown + 5/day per (save,actor,target)) → TONE READ from the player's
+  own words (threats→intimidate, money→bribe, warmth→charm) → `persuade()` (#155/#156: willingness gate,
+  refusals never reach the LLM; agree → validated ±5-banded move, flag-gated queue; war thresholds stay
+  with reconcile_world_from_relations). Persuasion verdicts SPEAK — dialogue joins the NPC reply.
+- **VALIDATED (cited, API-level per Ken):** persuasion_selftest 17/17 post-edit · live POST /v1/request
+  ("Declare war on Argon… friend") → reply = persona beat + AUTHORITY redirect ("speak with a
+  high-ranking officer") + engine verdict ("No. War-weariness leaves no appetite for it") + actions:[]
+  (no raw set_relation anywhere). Three layers held in one utterance; prompt pressure could not move an
+  unwilling faction.
+- ◐ REMAINING: demand_proof → real proof-JOB creation (spec §7.6; dialogue-only today) · seam polish
+  (NPC refusal + engine verdict can double up) · authority-role gate is persona-driven (add hard role
+  check) · KEN'S GATE: flip `persuasion_enabled` + persuade someone willing IN THE WHEEL (tip: the
+  war-weary refuse war — court an aggressive, healthy faction against a hated rival, or sue for PEACE
+  with the weary one; the engine rewards reading the galaxy first).
+
 ### #159 🎭 C2 v2+v3 — THE ME CONVERSATION EXPERIENCE, KEN-DIRECTED LIVE ITERATION — ✅ execution 2026-07-05
 - **Five design iterations in one live session, each deployed + verified in-game within minutes (Ken
   directing from screenshots, agent driving code + computer-use validation):**

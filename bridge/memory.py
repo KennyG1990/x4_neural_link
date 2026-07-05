@@ -3327,6 +3327,107 @@ class MemoryStore:
             return {"ok": False, "clamped_step": 0.0, "result": result, "reason": "at diplomatic band limit (±25)"}
         return {"ok": True, "clamped_step": clamped, "result": result, "reason": "ok"}
 
+    # --- I1/I2 (#164): rumor claims + deterministic credibility -------------------------------------
+    def record_rumor_claim(self, save_id: str, claimant: str, told_to: str, accused: str,
+                           outrage: str, verifiable: bool, credibility: float, believed: bool,
+                           argument: str) -> int:
+        """I1 — every rumor is a durable CLAIM with provenance (the exposure sweep I4 reads this)."""
+        with self._lock, self._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS rumor_claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, save_id TEXT, claimant TEXT, told_to TEXT,
+                accused TEXT, outrage TEXT, verifiable INTEGER, credibility REAL, status TEXT,
+                argument TEXT, created_at REAL)""")
+            cur = c.execute(
+                "INSERT INTO rumor_claims(save_id, claimant, told_to, accused, outrage, verifiable,"
+                " credibility, status, argument, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (save_id, claimant, told_to, accused, outrage, 1 if verifiable else 0,
+                 float(credibility), "believed" if believed else "disbelieved",
+                 str(argument or "")[:400], time.time()))
+            return int(cur.lastrowid or 0)
+
+    def rumor_credibility(self, save_id: str, listener: str, accused: str,
+                          claimant: str = "player", outrage: str = "incident",
+                          verifiable: bool = True) -> dict:
+        """I2 — deterministic, BEFORE any LLM: does the story find purchase? Trust in the teller +
+        plausibility (listeners believe ill of those they already distrust) + verifiability base
+        (unverifiable dead-zone stories are absorbed weaker) + outrage discount (extraordinary
+        atrocity claims meet more initial skepticism — but multiply harder when believed, I0b)."""
+        lt = max(-25.0, min(25.0, float((self.get_relationship(save_id, listener, claimant) or {}).get("trust") or 0)))
+        teller_term = (25.0 + lt) / 50.0
+        st = max(-25.0, min(25.0, float((self.get_relationship(save_id, listener, accused) or {}).get("trust") or 0)))
+        plaus_term = (25.0 - st) / 50.0
+        base = 0.55 if verifiable else 0.40
+        discount = {"atrocity": -0.08, "sabotage": -0.04}.get(outrage, 0.0)
+        score = round(max(0.0, min(1.0, 0.35 * teller_term + 0.35 * plaus_term + 0.30 * base + discount)), 4)
+        return {"credibility": score, "believed": score >= 0.45,
+                "factors": {"teller_trust": round(teller_term, 3), "plausibility": round(plaus_term, 3),
+                            "verifiable": verifiable, "outrage": outrage}}
+
+    # --- C1b (#165): hybrid dice — legible odds + seeded d20 + degree tiers, FLOOR-LOCKED ------------
+    def _reputation_modifier(self, save_id: str, faction_id: str, arguer: str = "player") -> dict:
+        """EARNED-HISTORY 'stat sheet' (Ken's design: your track record IS your Charisma, not an allocated
+        number). Bonus/penalty to persuasion odds from what the player actually DID: role standing +
+        caught-lying history (disbelieved rumor claims). Deterministic."""
+        mod = 0.0
+        detail: dict[str, Any] = {}
+        try:
+            role = (self.classify_player_role(save_id) or {}).get("role", "")
+            detail["role"] = role
+            mod += {"faction friend": 0.10, "mediator": 0.05, "supplier": 0.03,
+                    "faction threat": -0.10, "war profiteer": -0.03}.get(role, 0.0)
+        except Exception:
+            pass
+        try:  # caught-lying tax: each disbelieved rumor the player floated erodes credibility (−0.03, cap −0.15)
+            with self._lock, self._connect() as c:
+                row = c.execute("SELECT COUNT(*) FROM rumor_claims WHERE save_id=? AND claimant=? "
+                                "AND status='disbelieved'", (save_id, arguer)).fetchone()
+            lies = int(row[0]) if row else 0
+            detail["disbelieved_rumors"] = lies
+            mod -= min(0.15, 0.03 * lies)
+        except Exception:
+            pass
+        return {"mod": round(mod, 3), "detail": detail}
+
+    @staticmethod
+    def _seeded_d20(*parts: Any) -> int:
+        """Deterministic d20 from the situation ONLY (never time) — so a quickload can't reroll the same
+        ask (Disco Elysium rule: to change the outcome, change the SITUATION). Different ask ⇒ new roll."""
+        import hashlib
+        h = hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()
+        return (int(h[:8], 16) % 20) + 1
+
+    def persuasion_check(self, save_id: str, faction_id: str, target: str, direction: str = "hostile",
+                         tone: str = "neutral", arguer: str = "player", ask_key: str = "") -> dict:
+        """C1b — the HYBRID roll. Willingness (#155/#156) first: BELOW its floor the ask is LOCKED — no
+        roll, shown impossible (dice decide DEGREE, never POSSIBILITY; a nat-20 can't move a faction with
+        no appetite — that's the grounding + anti-cheat). AT/above floor the faction is willing; then a
+        seeded d20 sets the degree. Odds are legible (the % the wheel shows). Earned history modifies the
+        odds. Always a sliver of chance both ways (crit/fumble) — never a certainty."""
+        w = self.persuasion_willingness(save_id, faction_id, target, direction=direction,
+                                        arguer=arguer, tone=tone)
+        score, thr = float(w.get("score") or 0), float(w.get("threshold") or 0.6)
+        if not w.get("willing"):
+            return {"locked": True, "willing": False, "odds": 0.0, "degree": "locked",
+                    "reason": w.get("reason"), "score": score, "threshold": thr, "tone": tone}
+        margin = (score - thr) / max(1e-6, 1.0 - thr)          # 0 at floor → 1 at max willingness
+        rep = self._reputation_modifier(save_id, faction_id, arguer)
+        p = 0.5 + 0.45 * margin + rep["mod"]
+        p = max(0.05, min(0.95, p))                             # never certain, never hopeless
+        dc = max(1, min(20, round((1.0 - p) * 20)))             # legible DC; nat-20 always clears
+        roll = self._seeded_d20(save_id, faction_id, target, direction, tone, ask_key)
+        if roll == 20:
+            degree = "crit_success"
+        elif roll == 1:
+            degree = "fumble"
+        elif roll >= dc:
+            degree = "success"
+        else:
+            degree = "fail"
+        return {"locked": False, "willing": True, "odds": round(p, 3), "dc": dc, "roll": roll,
+                "degree": degree, "success": degree in ("success", "crit_success"),
+                "score": score, "threshold": thr, "tone": tone,
+                "reputation_mod": rep["mod"], "reputation": rep["detail"]}
+
     # --- D1 (#155): deterministic persuasion-willingness engine -------------------------------------
     PERSUASION_THRESHOLD_HOSTILE = 0.60   # pushing a faction TOWARD hostility is deliberately harder
     PERSUASION_THRESHOLD_FRIENDLY = 0.45  # warming / ceasefire asks are easier
@@ -3349,10 +3450,18 @@ class MemoryStore:
         aggr, econ, risk, dipl, _goal = self.FACTION_PERSONA.get(fid, self.FACTION_PERSONA_DEFAULT)
         persona_term = float(aggr) if direction == "hostile" else float(dipl)
         # Banded stance toward the target (±25 diplomatic band, like validate_relation_move — never raw ±100).
-        cur = float((self.get_relationship(save_id, fid, tgt) or {}).get("trust") or 0)
-        cur = max(-25.0, min(25.0, cur))
+        rel_tgt = self.get_relationship(save_id, fid, tgt) or {}
+        cur = max(-25.0, min(25.0, float(rel_tgt.get("trust") or 0)))
+        # I3 (#164) — BELIEF CONSUMPTION: seeded RESENTMENT toward the target raises hostile stance (a
+        # grudge from believed rumors makes war easier to argue) and lowers friendly stance (you don't
+        # sue for peace with someone you've been told butchers your crews). This is the coupling that
+        # makes the rumor lane actually move war appetite — resentment is the axis atrocity lies poison.
+        resent = max(0.0, min(25.0, float(rel_tgt.get("resentment") or 0))) / 25.0  # 0..1
         # hostile: cur=-25 → 1.0 (eager), cur=+25 → 0.0 (unthinkable). friendly: mirrored.
-        stance_term = (25.0 - cur) / 50.0 if direction == "hostile" else (25.0 + cur) / 50.0
+        if direction == "hostile":
+            stance_term = min(1.0, (25.0 - cur) / 50.0 + 0.5 * resent)
+        else:
+            stance_term = max(0.0, (25.0 + cur) / 50.0 - 0.5 * resent)
         # C1 (#156): the TONE picks which ledger axis is the player's leverage (ME conversion — four axes
         # beat ME's one meter): charm/neutral→trust · intimidate→fear (resentment stiffens the spine;
         # coercing the unafraid risks BACKFIRE) · bribe→debt + the faction's profit-mindedness.
