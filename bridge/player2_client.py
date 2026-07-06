@@ -394,40 +394,43 @@ class Player2Client:
             if cls == "test" and not self._llm_allow_test:
                 self._llm_blocked += 1
                 return "Test/stress tools are blocked from real AI calls — set allow_test via /v1/llm/budget_set."
-            if self._llm_budget and self._llm_calls >= self._llm_budget:
-                self._llm_blocked += 1
-                return "AI power budget for this session is exhausted."
+            # HZ-3 (#191, Ken 2026-07-05): PLAYER-FACING CONVERSATION is the mod's SINGLE front-facing experience
+            # and is NEVER throttled — not by budget, rate, or cadence. `cls=="chat"` is exactly that path: the
+            # face-to-face chat completion + its RoleRAG-classify / rolling-summary sub-calls + player-initiated
+            # persuade + wheel suggestions. It is HUMAN-PACED (one call per player message) so it cannot run away;
+            # only the explicit KILL SWITCH (checked above) turns it off. Every NON-chat class (decision / color =
+            # autonomous background) stays fully limited so ambient spend is bounded. HZ-1's budget metering was
+            # right; applying it (and the rate window) to LIVE player chat was the bug that returned "could not
+            # reach a usable AI response" mid-conversation.
+            player_facing = (cls == "chat")
             now = time.time()
             self._llm_times = [(t, c) for (t, c) in self._llm_times if now - t < 3600.0]
-            minute_used = sum(1 for (t, _c) in self._llm_times if now - t < 60.0)
-            if self._llm_rate_min:
-                if cls != "chat" and minute_used >= max(0, self._llm_rate_min - self._llm_chat_reserve):
+            if not player_facing:
+                if self._llm_budget and self._llm_calls >= self._llm_budget:
                     self._llm_blocked += 1
-                    return "AI call rate limit (background lane; slots reserved for player chat) — deferred."
-                if minute_used >= self._llm_rate_min:
+                    return "AI power budget for this session is exhausted."
+                minute_used = sum(1 for (t, _c) in self._llm_times if now - t < 60.0)
+                if self._llm_rate_min and minute_used >= self._llm_rate_min:
                     self._llm_blocked += 1
                     return "AI call rate limit reached (per-minute window) — action deferred."
-            if self._llm_rate_hour and len(self._llm_times) >= self._llm_rate_hour:
-                self._llm_blocked += 1
-                return "AI call budget for this hour is exhausted — action deferred."
-            if cls == "color" and self._llm_color_hour and \
-                    sum(1 for (_t, c) in self._llm_times if c == "color") >= self._llm_color_hour:
-                self._llm_blocked += 1
-                return "World-color AI allowance for this hour is spent — using deterministic prose."
-            # #172: AUTONOMOUS cadence throttle. Responsive = player chat + player-initiated persuade
-            # (the player is actively waiting) — never throttled. Everything else non-test is BACKGROUND
-            # and shares a minimum interval, so ambient chatter stays ~1 call / interval.
-            is_responsive = (cls == "chat") or any(
-                k in str(source or "") for k in ("persuade", "suggest", "summar", "classif"))
-            if not is_responsive and cls != "test" and self._llm_auto_interval > 0.0 \
-                    and (now - self._llm_last_auto) < self._llm_auto_interval:
-                self._llm_blocked += 1
-                return ("Background AI cadence throttle "
-                        f"({int(self._llm_auto_interval)}s between ambient calls) — using deterministic prose.")
+                if self._llm_rate_hour and len(self._llm_times) >= self._llm_rate_hour:
+                    self._llm_blocked += 1
+                    return "AI call budget for this hour is exhausted — action deferred."
+                if cls == "color" and self._llm_color_hour and \
+                        sum(1 for (_t, c) in self._llm_times if c == "color") >= self._llm_color_hour:
+                    self._llm_blocked += 1
+                    return "World-color AI allowance for this hour is spent — using deterministic prose."
+                # #172: AUTONOMOUS cadence throttle — ambient background stays ~1 call / interval.
+                if cls != "test" and self._llm_auto_interval > 0.0 \
+                        and (now - self._llm_last_auto) < self._llm_auto_interval:
+                    self._llm_blocked += 1
+                    return ("Background AI cadence throttle "
+                            f"({int(self._llm_auto_interval)}s between ambient calls) — using deterministic prose.")
             self._llm_calls += 1
-            self._llm_times.append((now, cls))
-            if not is_responsive and cls != "test":
-                self._llm_last_auto = now
+            if not player_facing:                     # player chat never occupies a rate slot or bumps cadence
+                self._llm_times.append((now, cls))
+                if cls != "test":
+                    self._llm_last_auto = now
         try:  # persistent ledger — never let bookkeeping break the call
             if self.memory is not None:
                 self.memory.record_llm_call(source or "unknown")

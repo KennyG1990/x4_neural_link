@@ -7691,27 +7691,41 @@ class NeuralRouter:
             checks.append({"name": n, "ok": bool(c), "detail": det})
 
         c = Player2Client("http://127.0.0.1:4315", "selftest-key", memory_store=None)
-        # unlimited budget, no rate cap, no cadence throttle → prove ALL secondary sources now DEBIT
-        c.set_llm_controls(budget=0, killed=False, reset=True, rate_per_minute=0, rate_per_hour=0,
-                           color_per_hour=999, autonomous_min_interval_s=0)
-        for src in ("chat:npc", "classify", "summarize", "suggestions"):
+
+        def _isolate(**kw):
+            """Reset the client to a clean window for a sub-test (reset= only zeros the call count, not the
+            time/cadence window — clear those too so rate/cadence checks aren't polluted by earlier sub-tests)."""
+            c.set_llm_controls(reset=True, killed=False, **kw)
+            c._llm_times = []
+            c._llm_last_auto = 0.0
+
+        # (A) every source DEBITS the call counter (ledger/visibility) when nothing is limiting
+        _isolate(budget=0, rate_per_minute=0, rate_per_hour=0, color_per_hour=999, autonomous_min_interval_s=0)
+        for src in ("chat:npc", "classify", "summarize", "suggestions", "decider:x"):
             c._llm_gate(src)
-        chk("all_four_sources_debit", c.llm_status()["calls"] == 4, str(c.llm_status()["calls"]))
-        # CEILING: budget=2 → a 3-completion turn cannot exceed it (3rd is refused)
-        c.set_llm_controls(budget=2, reset=True)
-        r1, r2, r3 = c._llm_gate("chat:npc"), c._llm_gate("classify"), c._llm_gate("summarize")
-        chk("ceiling_holds_at_budget", r1 is None and r2 is None and r3 is not None, f"{r1!r},{r2!r},{r3 is not None}")
-        chk("calls_capped_at_budget", c.llm_status()["calls"] == 2, str(c.llm_status()["calls"]))
-        # secondary chat-turn calls are RESPONSIVE — the autonomous cadence throttle must NOT defer them
-        c.set_llm_controls(budget=0, reset=True, autonomous_min_interval_s=9999)
-        a, b = c._llm_gate("classify"), c._llm_gate("summarize")
-        chk("secondary_not_cadence_throttled", a is None and b is None, f"{a!r},{b!r}")
-        # control: a truly AUTONOMOUS (color) source IS throttled by the same interval — proves the throttle works
-        d1, d2 = c._llm_gate("galaxy_news"), c._llm_gate("galaxy_news")
-        chk("autonomous_still_throttled", d1 is None and d2 is not None, f"{d1!r},{d2 is not None}")
-        # kill switch stops EVERY source, including the newly-metered ones
-        c.set_llm_controls(budget=0, reset=True, killed=True)
-        chk("kill_blocks_suggestions", c._llm_gate("suggestions") is not None)
+        chk("all_sources_debit", c.llm_status()["calls"] == 5, str(c.llm_status()["calls"]))
+        # (B) PLAYER CHAT is NEVER limited — not budget, rate, or cadence (Ken: the single front-facing experience)
+        _isolate(budget=1, rate_per_minute=1, rate_per_hour=1, autonomous_min_interval_s=9999)
+        chat = [c._llm_gate("chat:npc") for _ in range(6)]
+        chk("player_chat_never_budget_or_rate_limited", all(r is None for r in chat), str(chat))
+        subs = [c._llm_gate("classify"), c._llm_gate("summarize"), c._llm_gate("suggestions")]
+        chk("chat_subcalls_never_limited", all(r is None for r in subs), str(subs))
+        # (C) BACKGROUND classes ARE budget-limited
+        _isolate(budget=1, rate_per_minute=0, autonomous_min_interval_s=0)
+        b1, b2 = c._llm_gate("decider:x"), c._llm_gate("decider:x")
+        chk("background_budget_ceiling", b1 is None and b2 is not None, f"{b1!r},{b2 is not None}")
+        # (D) BACKGROUND is rate-limited
+        _isolate(budget=0, rate_per_minute=1, autonomous_min_interval_s=0)
+        rr1, rr2 = c._llm_gate("decider:x"), c._llm_gate("decider:x")
+        chk("background_rate_limited", rr1 is None and rr2 is not None, f"{rr1!r},{rr2 is not None}")
+        # (E) BACKGROUND cadence throttle fires; player chat ignores that same throttle
+        _isolate(budget=0, rate_per_minute=0, autonomous_min_interval_s=9999)
+        g1, g2 = c._llm_gate("galaxy_news"), c._llm_gate("galaxy_news")
+        chk("background_cadence_throttled", g1 is None and g2 is not None, f"{g1!r},{g2 is not None}")
+        chk("chat_ignores_cadence", c._llm_gate("chat:npc") is None, "")
+        # (F) the KILL SWITCH stops EVERYTHING incl. player chat (a deliberate OFF, not a limit)
+        c.set_llm_controls(killed=True)
+        chk("kill_blocks_even_chat", c._llm_gate("chat:npc") is not None, "")
         c.set_llm_controls(killed=False)
         ok = all(x["ok"] for x in checks)
         return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}

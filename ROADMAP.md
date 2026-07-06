@@ -1,5 +1,24 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #191 🛡️ HZ-3 — PLAYER CHAT is NEVER throttled (regression fix, Ken live-reported) — ✅ 2026-07-05
+- **DEFECT (mine, from HZ-1 #181):** HZ-1 correctly made a chat turn's sub-calls (classify/summary) DEBIT the
+  meter — but they (and the primary chat call) also counted against the per-MINUTE RATE (6/min). So one turn ate
+  2-3 rate slots; live conversation tripped the limit and returned "could not reach a usable AI response. No game
+  action was taken" mid-chat (Ken's screenshot: last_minute 6/6, blocked 100).
+- **Ken's rule:** "player→NPC chats should not be limited at all — this is the single front-facing player
+  experience our mod offers; this is the only thing that cannot be limited."
+- **Fix:** `_llm_gate` now treats PLAYER-FACING conversation (`cls=="chat"`: the face-to-face call + its
+  classify/summary sub-calls + player-initiated persuade + wheel suggestions) as exempt from EVERY throttle —
+  budget, per-min/hr rate, and cadence. It is HUMAN-PACED (one call per player message) so it cannot run away;
+  only the explicit KILL SWITCH stops it. All NON-chat classes (decision/color = autonomous background) stay
+  fully governed so ambient spend is still bounded.
+- **VALIDATED (cited):** `llm_meter_selftest` rewritten + **8/8 LIVE** (all_sources_debit · player_chat_never_
+  budget_or_rate_limited · chat_subcalls_never_limited · background_budget_ceiling · background_rate_limited ·
+  background_cadence_throttled · chat_ignores_cadence · kill_blocks_even_chat) + replica 8/8. Live meter clear
+  after reload (last_minute 0, blocked 0).
+- **DOCTRINE (banked):** spend-governance exists to bound AUTONOMOUS/ambient AI, NEVER the player's own
+  conversation. Never let a budget/rate/cadence limit touch the front-facing experience.
+
 ### #190 🌍 SYS-4 — DETERMINISTIC world-event GENERATOR (the galaxy makes its own stories) — ✅ 2026-07-05
 - Gap (#184, doc 02): world_events mostly RECORDED game-state changes; nothing proactively GENERATED multi-
   category stories. Scoping call (prose≠state): a DETERMINISTIC generator grounded in sim truth, not an LLM
