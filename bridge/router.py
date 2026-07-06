@@ -2769,6 +2769,8 @@ class NeuralRouter:
                 "rumor_exposure": self.memory.sweep_rumor_exposure(save_id),
                 "gossip": self.memory.spread_rumors(save_id),
                 "faction_memory_bound": self.memory.bound_faction_memory(save_id),  # M2b (#179)
+                "tributes": self.memory.settle_tributes(save_id),                    # SYS-7b (#188)
+                "events_generated": self.memory.generate_world_events(save_id),      # SYS-4 (#190)
             }
         return {"ok": True, "fired": list(fired.keys()), "now": now, "detail": fired}
 
@@ -2786,7 +2788,9 @@ class NeuralRouter:
         chk("first_fires_all_tiers", all(t in r1["fired"] for t in ("operational", "strategic", "maintenance")))
         chk("maintenance_runs_sweeps", "rumor_exposure" in r1["detail"]["maintenance"]
             and "gossip" in r1["detail"]["maintenance"]
-            and "faction_memory_bound" in r1["detail"]["maintenance"])  # M2b (#179)
+            and "faction_memory_bound" in r1["detail"]["maintenance"]   # M2b (#179)
+            and "tributes" in r1["detail"]["maintenance"]               # SYS-7b (#188)
+            and "events_generated" in r1["detail"]["maintenance"])      # SYS-4 (#190)
         r2 = self.decision_tick(sid, now=t0 + 10)
         chk("gated_within_interval", r2["fired"] == [])
         r3 = self.decision_tick(sid, now=t0 + 400)
@@ -4410,6 +4414,11 @@ class NeuralRouter:
                 if gate.get("fire") and comms_made < self.PLAYER_COMMS_BUDGET:
                     if self._maybe_player_comms(save_id, fid, dec):
                         comms_made += 1
+                # SYS-2 (#187): even without a fresh decision, a faction may HAIL the player over salient news
+                # (NPC initiative). Same budget + cooldown; elif so one faction never double-comms in a tick.
+                elif comms_made < self.PLAYER_COMMS_BUDGET:
+                    if self._maybe_event_hail(save_id, fid):
+                        comms_made += 1
         self._influence_cursor[save_id] = (start + budget) % len(facs)
         # Drain any on-demand PROVE news/actions queued for this save (so the mod surfaces + actuates in-game).
         pend = getattr(self, "_pending_news", {}).get(save_id, [])
@@ -5698,6 +5707,54 @@ class NeuralRouter:
             self.player_comms.append(comm)
             while len(self.player_comms) > 200:
                 self.player_comms.popleft()
+        return comm
+
+    def _maybe_event_hail(self, save_id: str, fid: str) -> Optional[dict]:
+        """SYS-2 (#187) — NPC INITIATIVE: a faction HAILS the player first when it has fresh salient news AND a
+        reason to reach out (near the player, a standing grudge/favour, or galaxy-wide big news). Event-driven,
+        vs `_maybe_player_comms` which is decision-driven — but reuses the same player_comms deque + drain +
+        cooldown (SPEC 1j) and the `salient_event_for_npc` selector (SYS-1). Returns the comm (enqueued) or None."""
+        now = time.time()
+        if now - self._comms_last.get((save_id, fid), 0.0) < self.PLAYER_COMMS_COOLDOWN_S:
+            return None
+        try:
+            fac_id = self.memory.resolve_faction_id(fid) or fid
+        except Exception:
+            fac_id = fid
+        sal = self.memory.salient_event_for_npc(save_id, fac_id)
+        if not sal.get("summary"):
+            return None
+        reasons: list[str] = []
+        try:
+            if fac_id in self._factions_near_player(save_id):
+                reasons.append("near")
+        except Exception:
+            pass
+        try:
+            rel = self.memory.get_relationship(save_id, fac_id, "player")
+        except Exception:
+            rel = None
+        if rel:
+            if (rel.get("resentment") or 0) >= self.GRUDGE_THREAT:
+                reasons.append("grudge")
+            elif (rel.get("debt") or 0) >= self.FAVOUR_DEBT:
+                reasons.append("favour")
+        if int(sal.get("importance") or 0) >= 5:      # galaxy-wide big news is reason enough on its own
+            reasons.append("major")
+        if not reasons:
+            return None
+        fac = self.memory.get_faction(save_id, fac_id) or {}
+        fname = fac.get("name") or fac_id
+        rep = fac.get("representative") or f"{fname} High Command"
+        comm = self._ensure_comm_sender({
+            "title": f"{str(fname).upper()} HAILS YOU",
+            "body": f'{rep}: "Commander — a word. {sal["summary"]}. Come speak with me."',
+            "faction_id": fac_id, "kind": "hail", "sender": rep,
+            "reasons": reasons, "event_summary": sal["summary"]})
+        self._comms_last[(save_id, fid)] = now
+        self.player_comms.append(comm)
+        while len(self.player_comms) > 200:
+            self.player_comms.popleft()
         return comm
 
     def player_comms_prove(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -7334,6 +7391,285 @@ class NeuralRouter:
             # a factionless NPC has no institution to escalate to
             noesc = store.escalate_to_faction(sid, drifter, fact)
             chk("factionless_cannot_escalate", noesc.get("ok") is False, str(noesc))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def event_generation_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-4 (#190) — the DETERMINISTIC event generator mints world_events grounded in real state across
+        categories (political tension, economic strain, war-weariness), excludes non-diplomatic factions, and
+        does NOT re-mint the same event on a second run (dedup by source). Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_evtgen_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "evtgen"
+            for f in ("argon", "teladi", "split", "xenon"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.adjust_relationship(sid, "argon", "teladi", dresentment=60)   # political
+            store.adjust_relationship(sid, "xenon", "argon", dresentment=90)    # excluded → no event
+            store.upsert_economy(sid, "teladi", shortages={"energycells": 0.85})  # economic
+            store.add_conflict(sid, "argon", "split", status="active", intensity=0.7)  # social (war-weariness)
+            res = store.generate_world_events(sid, max_new=10)
+            gen = res.get("generated") or []
+            cats = {g.get("category") for g in gen}
+            chk("political_minted", any(g["source"].startswith("gen:political") for g in gen), str(gen)[:160])
+            chk("economic_minted", any(g["source"].startswith("gen:economic") for g in gen), str(gen)[:160])
+            chk("social_minted", any(g["source"].startswith("gen:social") for g in gen), str(gen)[:160])
+            chk("three_categories", {"political", "economic", "social"} <= cats, str(cats))
+            chk("excluded_faction_silent",
+                not any("xenon" in g["source"] for g in gen), str([g["source"] for g in gen]))
+            chk("events_persisted",
+                any(str(e.get("source") or "").startswith("gen:") for e in store.list_world_events(sid)), "")
+            # dedup: a second run mints nothing new (same state → same sources already present)
+            res2 = store.generate_world_events(sid, max_new=10)
+            chk("dedup_on_rerun", len(res2.get("generated") or []) == 0, str(res2))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def peace_consequences_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-7c/7d (#189) — a war ENDING settles peace: reparations paid (balanced lump sum, agreement marked
+        settled) AND agreed sectors change owner. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_peace_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "peace"
+            for f in ("argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            for i in range(3):
+                store.upsert_economy_station(sid, {"station_id": f"ar{i}", "faction_id": "argon"})
+            store.upsert_sector(sid, "sec1", owner_faction="argon")
+            store.add_agreement(sid, "argon", "teladi", type="reparations", status="accepted",
+                                terms={"amount": 80000})
+            store.add_agreement(sid, "argon", "teladi", type="ceasefire", status="accepted",
+                                terms={"sector_transfers": [{"sector_id": "sec1", "to": "teladi"}]})
+            conf = store.add_conflict(sid, "argon", "teladi", status="active", cause="war")
+            ar_before = store.budget_available(sid, "argon")
+            te_before = store.budget_available(sid, "teladi")
+            res = store.set_conflict_status(sid, conf["id"], "ended")
+            peace = res.get("peace") or {}
+            chk("peace_block_returned", bool(peace), str(res)[:120])
+            chk("reparations_paid", len((peace.get("reparations") or {}).get("paid") or []) == 1,
+                str(peace.get("reparations"))[:120])
+            chk("payer_debited", round(ar_before - store.budget_available(sid, "argon")) == 80000, "")
+            chk("receiver_credited", round(store.budget_available(sid, "teladi") - te_before) == 80000, "")
+            reps = [a for a in store.list_agreements(sid) if a.get("type") == "reparations"]
+            chk("reparations_marked_settled", bool(reps) and reps[0].get("status") == "settled", str(reps)[:120])
+            chk("sector_transferred", len((peace.get("sectors") or {}).get("moved") or []) == 1,
+                str(peace.get("sectors"))[:120])
+            sec = [s for s in store.list_sectors(sid) if s.get("sector_id") == "sec1"]
+            chk("sector_owner_now_teladi", bool(sec) and sec[0].get("owner_faction") == "teladi", str(sec)[:120])
+            srcs = {e.get("source") for e in store.list_world_events(sid)}
+            chk("world_events_logged", "reparations" in srcs and "sector_transfer" in srcs, str(srcs))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def tribute_settlement_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-7b (#188) — active tribute agreements MOVE real money each cycle: the payer is debited and the
+        receiver credited by the same amount (balanced), a broke payer DEFAULTS (no phantom credits), non-tribute
+        agreements are untouched, and a world_event is logged. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_tribute_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "tribute"
+            for f in ("argon", "teladi", "split"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            for i in range(3):   # argon has owned capacity (can pay); split has none (broke)
+                store.upsert_economy_station(sid, {"station_id": f"ar{i}", "faction_id": "argon"})
+            store.add_agreement(sid, "argon", "teladi", type="tribute", status="accepted", terms={"amount": 50000})
+            store.add_agreement(sid, "split", "teladi", type="tribute", status="accepted", terms={"amount": 50000})
+            store.add_agreement(sid, "argon", "teladi", type="alliance", status="accepted")  # must be ignored
+            ar_before = store.budget_available(sid, "argon")
+            te_before = store.budget_available(sid, "teladi")
+            res = store.settle_tributes(sid)
+            chk("one_paid_one_defaulted", len(res["paid"]) == 1 and len(res["defaulted"]) == 1, str(res)[:160])
+            chk("total_transferred", res["total_transferred"] == 50000, str(res.get("total_transferred")))
+            ar_after = store.budget_available(sid, "argon")
+            te_after = store.budget_available(sid, "teladi")
+            chk("payer_debited", round(ar_before - ar_after) == 50000, f"{ar_before}->{ar_after}")
+            chk("receiver_credited", round(te_after - te_before) == 50000, f"{te_before}->{te_after}")
+            chk("broke_payer_defaults", any(d["payer"] == "split" for d in res["defaulted"]), str(res["defaulted"]))
+            chk("world_event_logged",
+                any(e.get("source") == "tribute_settlement" for e in store.list_world_events(sid)), "")
+            allies = [a for a in store.list_agreements(sid) if a.get("type") == "alliance"]
+            chk("alliance_untouched", bool(allies) and allies[0].get("status") == "accepted", str(allies)[:120])
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def npc_initiative_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-2 (#187) — NPC INITIATIVE: a faction HAILS the player first over fresh salient news, enqueued to
+        the player_comms drain; respects cooldown; stays silent with no news or no reason to reach out.
+        Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_npcinit_")
+        orig_m = self.memory
+        orig_comms = self.player_comms
+        sid = "npcinit"
+        try:
+            from collections import deque as _dq
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            self.player_comms = _dq()
+            self._comms_last.pop((sid, "argon"), None)   # isolate cooldown across repeated runs
+            self._comms_last.pop((sid, "teladi"), None)
+            store.upsert_faction(sid, "argon", name="Argon")
+            store.upsert_faction(sid, "teladi", name="Teladi")
+            # an argon-ONLY, importance-3 event: argon knows it (own faction); teladi doesn't (not involved,
+            # below the galaxy-wide floor). Argon's reason to reach out is a standing favour (player debt).
+            store.add_world_event(sid, "battle", "a border dispute flared in Hatikvah",
+                                  primary_faction="argon", importance=3)
+            store.adjust_relationship(sid, "argon", "player", ddebt=90)   # favour reason
+            comm = self._maybe_event_hail(sid, "argon")
+            chk("faction_hails_on_salient_news", bool(comm) and "border dispute" in str(comm.get("body", "")), str(comm)[:160])
+            chk("hail_enqueued_to_drain", any("HAILS YOU" in str(c.get("title", "")) for c in self.player_comms), "")
+            chk("carries_named_sender", bool(comm and comm.get("sender")), str(comm.get("sender") if comm else None))
+            # cooldown: an immediate second attempt is refused
+            chk("cooldown_blocks_repeat", self._maybe_event_hail(sid, "argon") is None, "")
+            # a faction with NO salient news + no reason stays silent
+            chk("silent_without_news", self._maybe_event_hail(sid, "teladi") is None, "")
+        finally:
+            self.memory = orig_m
+            self.player_comms = orig_comms
+            self._comms_last.pop((sid, "argon"), None)
+            self._comms_last.pop((sid, "teladi"), None)
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def alliance_shatter_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-7a (#186) — when war breaks out between two factions, their ALLIANCE collapses automatically
+        (only theirs, not their other pacts), a world_event is logged, a non-war conflict record does NOT
+        shatter, and an already-shattered alliance is not re-counted. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_allyshatter_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "allyshatter"
+            for f in ("argon", "teladi", "boron"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.add_agreement(sid, "argon", "teladi", type="alliance", status="accepted")
+            store.add_agreement(sid, "argon", "boron", type="alliance", status="accepted")
+            res = store.add_conflict(sid, "argon", "teladi", status="active", cause="border raid")
+            chk("returns_shattered_count", res.get("alliances_shattered") == 1, str(res))
+            ags = {(a.get("party_a"), a.get("party_b")): a.get("status") for a in store.list_agreements(sid)}
+            chk("belligerent_alliance_shattered",
+                any(v == "shattered" for k, v in ags.items() if set(k) == {"argon", "teladi"}), str(ags))
+            chk("unrelated_alliance_intact",
+                any(v == "accepted" for k, v in ags.items() if set(k) == {"argon", "boron"}), str(ags))
+            chk("world_event_logged",
+                any(e.get("source") == "alliance_shatter" for e in store.list_world_events(sid)), "")
+            res2 = store.add_conflict(sid, "argon", "teladi", status="ceasefire")
+            chk("non_active_no_shatter", res2.get("alliances_shattered") == 0, str(res2))
+            res3 = store.add_conflict(sid, "argon", "teladi", status="active")
+            chk("already_shattered_not_recounted", res3.get("alliances_shattered") == 0, str(res3))
+        finally:
+            self.memory = orig
+            shutil.rmtree(dd, ignore_errors=True)
+        ok = all(x["ok"] for x in checks)
+        return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
+
+    def dialogue_event_awareness_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """SYS-1 (#185) — NPCs proactively RAISE the most salient event they'd know. Own-faction news and
+        galaxy-wide big news beat distant trivia; a soft 'ON YOUR MIND' nudge is injected into the chat
+        briefing; and nothing is raised when there's nothing worth raising. Deterministic (no LLM)."""
+        import shutil
+        import tempfile
+        checks: list[dict] = []
+
+        def chk(n: str, c: bool, det: str = "") -> None:
+            checks.append({"name": n, "ok": bool(c), "detail": det})
+
+        dd = tempfile.mkdtemp(prefix="nl_evtaware_")
+        orig = self.memory
+        try:
+            store = MemoryStore(f"{dd}/c.sqlite3")
+            self.memory = store
+            sid = "evtaware"
+            for f in ("argon", "teladi"):
+                store.upsert_faction(sid, f, name=f.capitalize())
+            store.add_world_event(sid, "battle", "an Argon patrol clashed with pirates in Hatikvah",
+                                  primary_faction="argon", importance=3)
+            store.add_world_event(sid, "diplomatic", "the Teladi Company opened a galaxy-wide trade summit",
+                                  primary_faction="teladi", importance=5)
+            store.add_world_event(sid, "economic", "a minor depot changed hands in a backwater",
+                                  primary_faction="split", importance=1)
+            a = store.salient_event_for_npc(sid, "argon")
+            chk("own_faction_news_wins", "Argon patrol" in a.get("summary", ""), str(a)[:120])
+            chk("own_faction_flagged", a.get("involves_faction") is True, str(a))
+            t = store.salient_event_for_npc(sid, "teladi")
+            chk("galaxy_big_news_for_teladi", "trade summit" in t.get("summary", ""), str(t)[:120])
+            # distant low-importance trivia never surfaces to an unrelated faction
+            solo = MemoryStore(f"{dd}/solo.sqlite3")
+            self.memory = solo
+            solo.upsert_faction(sid, "argon", name="Argon")
+            solo.add_world_event(sid, "economic", "a minor depot changed hands in a backwater",
+                                 primary_faction="split", importance=1)
+            chk("distant_trivia_silent", solo.salient_event_for_npc(sid, "argon") == {},
+                str(solo.salient_event_for_npc(sid, "argon")))
+            # nudge injected into the chat briefing when a salient event exists
+            self.memory = store
+            npc = store.make_key(sid, "g", "Argon Officer")
+            store.bind_npc(npc, "", save_id=sid, game_id="g", name="Argon Officer", faction_id="argon")
+            brief = store.build_situation_briefing(npc)
+            chk("nudge_in_briefing", "ON YOUR MIND" in brief and "Argon patrol" in brief, brief[-160:])
+            # no events → no nudge
+            none = MemoryStore(f"{dd}/none.sqlite3")
+            self.memory = none
+            none.upsert_faction(sid, "argon", name="Argon")
+            npc2 = none.make_key(sid, "g", "Quiet Officer")
+            none.bind_npc(npc2, "", save_id=sid, game_id="g", name="Quiet Officer", faction_id="argon")
+            chk("no_event_no_nudge", "ON YOUR MIND" not in none.build_situation_briefing(npc2), "")
         finally:
             self.memory = orig
             shutil.rmtree(dd, ignore_errors=True)

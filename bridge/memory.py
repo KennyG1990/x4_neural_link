@@ -2629,6 +2629,39 @@ class MemoryStore:
             lines.extend(f"- {e.get('summary', '')}" for e in evs[:max_events])
         return "\n".join(line for line in lines if line).strip()
 
+    def salient_event_for_npc(self, save_id: str, faction_id: str, recent_n: int = 14) -> dict:
+        """SYS-1 (#185): pick the SINGLE most salient recent world_event this NPC would plausibly KNOW, so the
+        chat path can nudge them to raise it organically (the doc's "NPCs learn about events organically and
+        bring them up"). Knowledge model (v1): an NPC knows their OWN faction's events + galaxy-wide BIG news
+        (importance>=4). Ranks faction-involvement > importance > recency. Returns {} when nothing clears the
+        'worth mentioning' floor — no forced small-talk about distant trivia."""
+        if not save_id:
+            return {}
+        evs = self.list_world_events(save_id, limit=recent_n)
+        if not evs:
+            return {}
+        fid = str(faction_id or "").strip().lower()
+        best, best_score = None, 0.0
+        for i, e in enumerate(evs):
+            summ = str(e.get("summary") or "").strip()
+            if not summ:
+                continue
+            imp = float(e.get("importance") or 1)
+            pf = str(e.get("primary_faction") or "").lower()
+            sf = str(e.get("secondary_faction") or "").lower()
+            involves = bool(fid) and (fid == pf or fid == sf)
+            if not involves and imp < 4:      # knowledge floor: own-faction news OR galaxy-wide big news only
+                continue
+            recency = max(0.0, 1.0 - i / max(1, recent_n))   # evs are DESC by time → newer = higher
+            score = imp + (3.0 if involves else 0.0) + recency
+            if score > best_score:
+                best, best_score = e, score
+        if not best:
+            return {}
+        return {"summary": str(best.get("summary")).strip(), "importance": int(best.get("importance") or 1),
+                "involves_faction": bool(fid) and fid in (str(best.get("primary_faction") or "").lower(),
+                                                          str(best.get("secondary_faction") or "").lower())}
+
     def build_situation_briefing(self, npc_key: str, max_events: int = 4) -> str:
         """Grounded in-world briefing: this NPC's personal memory PLUS the universe
         context that makes replies specific — their faction's mood/goal, its standing
@@ -2684,6 +2717,18 @@ class MemoryStore:
         fac_brief = self.build_faction_briefing(save_id, faction_id, max_events)
         if fac_brief:
             lines.append(fac_brief)
+        # SYS-1 (#185): PROACTIVELY nudge the NPC to RAISE the most salient event they'd know — not just leave
+        # it sitting passively in context. Soft + in-character + one event, so the LLM self-limits (it won't
+        # open every turn with news). This is the "galaxy that talks back" made active, not passive.
+        try:
+            sal = self.salient_event_for_npc(save_id, faction_id)
+            if sal.get("summary"):
+                lines.append(
+                    f"ON YOUR MIND: word has been going around — {sal['summary']} If the conversation "
+                    f"naturally allows, bring it up the way a real person mentions recent news (offhand, in "
+                    f"your own words), but don't force it or recite it like a bulletin.")
+        except Exception:
+            pass
         return "\n".join(line for line in lines if line).strip()
 
     def metrics(self, npc_key: Optional[str] = None) -> dict:
@@ -6519,6 +6564,183 @@ class MemoryStore:
                 "spent": round(spent, 2), "remaining": round(cap - spent, 2),
                 "reason": "within owned capacity" if earned else "exceeds the faction's owned capacity"}
 
+    @staticmethod
+    def _tribute_amount(ag: dict) -> float:
+        """The per-cycle tribute from an agreement's terms (amount/tribute/credits/daily), else a default."""
+        terms = ag.get("terms")
+        if isinstance(terms, str):
+            try:
+                terms = json.loads(terms)
+            except Exception:
+                terms = {}
+        if isinstance(terms, dict):
+            for k in ("amount", "tribute", "credits", "daily"):
+                v = terms.get(k)
+                if isinstance(v, (int, float)) and v > 0:
+                    return float(v)
+        return 50_000.0
+
+    def settle_tributes(self, save_id: str) -> dict:
+        """SYS-7b (#188): pay ONE cycle of every active tribute agreement — a REAL, balanced credit transfer
+        (payer debited via record_budget_spend, receiver credited via record_budget_income), so tribute actually
+        MOVES money and shifts war-appetite (treasury_health reads the same ledger). Affordability-gated
+        (words≠resources: a broke payer defaults, no phantom credits). party_a pays party_b (proposer→target).
+        Deterministic; meant to run on the strategic tick. Records a world_event when anything flowed."""
+        paid: list[dict] = []
+        defaulted: list[dict] = []
+        total = 0.0
+        for ag in self.list_agreements(save_id):
+            if str(ag.get("type")) != "tribute" or str(ag.get("status")) not in self._AGREEMENT_IN_FORCE:
+                continue
+            payer = str(ag.get("party_a") or "")
+            receiver = str(ag.get("party_b") or "")
+            amount = self._tribute_amount(ag)
+            if not (payer and receiver and amount > 0):
+                continue
+            if not self.validate_earned_transfer(save_id, payer, amount, commit=False).get("earned"):
+                defaulted.append({"agreement_id": ag.get("id"), "payer": payer, "amount": amount})
+                continue
+            self.record_budget_spend(save_id, payer, amount)     # money leaves the payer's pocket
+            self.record_budget_income(save_id, receiver, amount)  # …and lands in the receiver's
+            total += amount
+            paid.append({"agreement_id": ag.get("id"), "payer": payer, "receiver": receiver, "amount": amount})
+        if paid:
+            self.add_world_event(save_id, "economic",
+                                 f"{len(paid)} tribute payment(s) flowed between factions this cycle",
+                                 importance=2, source="tribute_settlement")
+        return {"paid": paid, "defaulted": defaulted, "total_transferred": round(total, 2)}
+
+    def _settle_reparations(self, save_id: str, faction_a: str, faction_b: str) -> dict:
+        """SYS-7c (#189): on war-end, pay any in-force REPARATIONS agreement between the pair ONCE — a balanced
+        lump-sum transfer (party_a pays party_b), affordability-gated; the agreement is marked 'settled' so it
+        never double-pays. A payer who can't afford it leaves it in force (tries again if peace is re-settled)."""
+        pair = {str(faction_a), str(faction_b)}
+        paid: list[dict] = []
+        for ag in self.list_agreements(save_id):
+            if str(ag.get("type")) != "reparations" or str(ag.get("status")) not in self._AGREEMENT_IN_FORCE:
+                continue
+            if {str(ag.get("party_a")), str(ag.get("party_b"))} != pair:
+                continue
+            payer, receiver = str(ag.get("party_a") or ""), str(ag.get("party_b") or "")
+            amount = self._tribute_amount(ag)
+            if not (payer and receiver and amount > 0):
+                continue
+            if not self.validate_earned_transfer(save_id, payer, amount, commit=False).get("earned"):
+                continue
+            self.record_budget_spend(save_id, payer, amount)
+            self.record_budget_income(save_id, receiver, amount)
+            self.set_agreement_status(save_id, ag.get("id"), "settled")
+            paid.append({"agreement_id": ag.get("id"), "payer": payer, "receiver": receiver, "amount": amount})
+        if paid:
+            self.add_world_event(save_id, "diplomatic", "war reparations were paid as the fighting ended",
+                                 primary_faction=str(faction_a), secondary_faction=str(faction_b),
+                                 importance=3, source="reparations")
+        return {"paid": paid}
+
+    def _transfer_sectors_on_peace(self, save_id: str, faction_a: str, faction_b: str) -> dict:
+        """SYS-7d (#189): apply agreed SECTOR TRANSFERS on peace — reads a `sector_transfers` term
+        ([{sector_id, to}]) from any in-force agreement between the pair and sets the sector's owner_faction (the
+        recipient must be one of the belligerents). Idempotent (re-setting the same owner is a no-op)."""
+        pair = {str(faction_a), str(faction_b)}
+        moved: list[dict] = []
+        for ag in self.list_agreements(save_id):
+            if str(ag.get("status")) not in self._AGREEMENT_IN_FORCE:
+                continue
+            if {str(ag.get("party_a")), str(ag.get("party_b"))} != pair:
+                continue
+            terms = ag.get("terms")
+            if isinstance(terms, str):
+                try:
+                    terms = json.loads(terms)
+                except Exception:
+                    terms = {}
+            if not isinstance(terms, dict):
+                continue
+            for tr in (terms.get("sector_transfers") or []):
+                if not isinstance(tr, dict):
+                    continue
+                sec_id, to = str(tr.get("sector_id") or ""), str(tr.get("to") or "")
+                if sec_id and to in pair:
+                    self.upsert_sector(save_id, sec_id, owner_faction=to)
+                    moved.append({"sector_id": sec_id, "to": to})
+        if moved:
+            self.add_world_event(save_id, "diplomatic", f"{len(moved)} sector(s) changed hands in the peace deal",
+                                 primary_faction=str(faction_a), secondary_faction=str(faction_b),
+                                 importance=4, source="sector_transfer")
+        return {"moved": moved}
+
+    def _settle_war_end(self, save_id: str, faction_a: str, faction_b: str) -> dict:
+        """SYS-7c/7d peace consequences when a war ENDS: reparations paid + agreed sectors transferred."""
+        return {"reparations": self._settle_reparations(save_id, faction_a, faction_b),
+                "sectors": self._transfer_sectors_on_peace(save_id, faction_a, faction_b)}
+
+    _EVENTGEN_EXCLUDED = {"xenon", "khaak", "player", "civilian", "criminal", "smuggler", "visitor"}
+
+    def _fac_name(self, save_id: str, fid: str) -> str:
+        return (self.get_faction(save_id, fid) or {}).get("name") or str(fid)
+
+    def generate_world_events(self, save_id: str, max_new: int = 4, resent_threshold: float = 45.0,
+                              shortage_threshold: float = 0.6) -> dict:
+        """SYS-4 (#190): DETERMINISTIC event generator — mint world_events grounded in REAL sim state so the
+        galaxy proactively PRODUCES stories the gossip lane (#175) spreads and NPCs raise (SYS-1). Categories:
+        POLITICAL (high mutual resentment, not yet at war), ECONOMIC (a critical shortage), SOCIAL (war-weariness
+        in a long/intense war). Deduped by a `gen:<cat>:<key>` source over a recent window, capped by max_new,
+        meant to run on the maintenance tick. Prose≠state: the FACT is derived from sim truth; the narrator/LLM
+        adds flavour on top, never the event itself."""
+        recent = {str(e.get("source") or "") for e in self.list_world_events(save_id, limit=80)
+                  if str(e.get("source") or "").startswith("gen:")}
+        made: list[dict] = []
+
+        def _mint(src: str, etype: str, summary: str, pf: str = "", sf: str = "", imp: int = 3) -> None:
+            if src in recent or len(made) >= max_new:
+                return
+            self.add_world_event(save_id, etype, summary, primary_faction=pf, secondary_faction=sf,
+                                 importance=imp, source=src)
+            recent.add(src)
+            made.append({"source": src, "summary": summary, "category": etype})
+
+        ex = self._EVENTGEN_EXCLUDED
+        # 1) POLITICAL — a resentful pair not (yet) at war
+        at_war = {frozenset((c.get("faction_a"), c.get("faction_b")))
+                  for c in self.list_conflicts(save_id, status="active")}
+        seen_pairs: set = set()
+        for r in self.list_relationships(save_id):
+            a, b = str(r.get("subject") or ""), str(r.get("object") or "")
+            if a in ex or b in ex or a == "player" or b == "player":
+                continue
+            if float(r.get("resentment") or 0) < resent_threshold or frozenset((a, b)) in at_war:
+                continue
+            key = frozenset((a, b))
+            if key in seen_pairs:
+                continue
+            seen_pairs.add(key)
+            _mint(f"gen:political:{'|'.join(sorted((a, b)))}", "political",
+                  f"tensions are rising between {self._fac_name(save_id, a)} and {self._fac_name(save_id, b)}",
+                  pf=a, sf=b, imp=3)
+        # 2) ECONOMIC — a critical shortage
+        for econ in self.list_economy(save_id):
+            fid = str(econ.get("faction_id") or "")
+            sh = econ.get("shortages") or {}
+            if not fid or fid in ex or not isinstance(sh, dict) or not sh:
+                continue
+            ware, worst = max(sh.items(), key=lambda kv: float(kv[1] or 0))
+            if float(worst or 0) < shortage_threshold:
+                continue
+            _mint(f"gen:economic:{fid}:{ware}", "economic",
+                  f"{self._fac_name(save_id, fid)} is struggling with a critical shortage of {ware}",
+                  pf=fid, imp=3)
+        # 3) SOCIAL — war-weariness in a long/intense war
+        for c in self.list_conflicts(save_id, status="active"):
+            if float(c.get("intensity") or 0) < 0.6:
+                continue
+            for fid in (str(c.get("faction_a") or ""), str(c.get("faction_b") or "")):
+                if not fid or fid in ex:
+                    continue
+                _mint(f"gen:social:{fid}:warweary", "social",
+                      f"war-weariness is spreading among the people of {self._fac_name(save_id, fid)}",
+                      pf=fid, imp=2)
+        return {"generated": made}
+
     # --- #39 SPEC 2c: NPC<->NPC social graph — first-class + EVENT-DRIVEN (Bannerlord feature-translation §3 +
     #     Codex feedback). Faction relations are political; THIS is social/emotional. Changes come ONLY from
     #     social EVENTS, never faction projection or LLM whim. Emotional SCORES + narrative STATUS + EVIDENCE. ---
@@ -7364,6 +7586,36 @@ class MemoryStore:
 
     # --- Conflicts / wars + loss aggregation ----------------------------------
 
+    # SYS-7a (#186): the in-force agreement statuses. An accepted offer becomes "accepted" (not "active"),
+    # so alliance-shatter must target these, never just "active".
+    _AGREEMENT_IN_FORCE = {"accepted", "active", "signed", "in_force"}
+
+    def _shatter_alliances_on_war(self, save_id: str, faction_a: str, faction_b: str) -> int:
+        """SYS-7a: when war breaks out between two factions, any ALLIANCE between them COLLAPSES (the doc's
+        'alliances automatically shattering when war breaks out'). Deterministic; only the belligerents' own
+        alliance is touched (not their other pacts), and a world_event is logged so NPCs can talk about it."""
+        pair = {str(faction_a), str(faction_b)}
+        shattered = 0
+        for ag in self.list_agreements(save_id):
+            if str(ag.get("type")) != "alliance":
+                continue
+            if str(ag.get("status")) not in self._AGREEMENT_IN_FORCE:
+                continue
+            if {str(ag.get("party_a")), str(ag.get("party_b"))} != pair:
+                continue
+            self.set_agreement_status(save_id, ag.get("id"), "shattered")
+            shattered += 1
+        if shattered:
+            fa = self.get_faction(save_id, faction_a)
+            fb = self.get_faction(save_id, faction_b)
+            na = (fa.get("name") if fa else None) or faction_a
+            nb = (fb.get("name") if fb else None) or faction_b
+            self.add_world_event(save_id, "diplomatic",
+                                 f"the alliance between {na} and {nb} collapsed as the two went to war",
+                                 primary_faction=str(faction_a), secondary_faction=str(faction_b),
+                                 importance=4, source="alliance_shatter")
+        return shattered
+
     def add_conflict(self, save_id: str, faction_a: str, faction_b: str,
                      status: str = "active", intensity: float = 0.0, cause: str = "") -> dict:
         now = time.time()
@@ -7374,8 +7626,11 @@ class MemoryStore:
             """, (save_id, faction_a, faction_b, status, self._clamp01(intensity), cause, now))
             conn.commit()
             conflict_id = cur.lastrowid
+        # SYS-7a (#186): a real war (active) automatically shatters the belligerents' alliance. Runs OUTSIDE the
+        # lock above (set_agreement_status re-acquires it; the non-reentrant lock would deadlock otherwise).
+        shattered = self._shatter_alliances_on_war(save_id, faction_a, faction_b) if status == "active" else 0
         return {"id": conflict_id, "save_id": save_id, "faction_a": faction_a,
-                "faction_b": faction_b, "status": status}
+                "faction_b": faction_b, "status": status, "alliances_shattered": shattered}
 
     def list_conflicts(self, save_id: str, status: Optional[str] = None) -> list[dict]:
         with self._connect() as conn:
@@ -7391,6 +7646,8 @@ class MemoryStore:
                             intensity: Optional[float] = None) -> dict:
         ended_at = time.time() if status in ("ceasefire", "ended") else None
         with self._lock, self._connect() as conn:
+            parties = conn.execute("SELECT faction_a, faction_b FROM conflicts WHERE save_id=? AND id=?",
+                                   (save_id, conflict_id)).fetchone()
             if intensity is not None:
                 conn.execute("UPDATE conflicts SET status=?, intensity=?, ended_at=COALESCE(?, ended_at) "
                              "WHERE save_id=? AND id=?", (status, self._clamp01(intensity), ended_at, save_id, conflict_id))
@@ -7398,7 +7655,12 @@ class MemoryStore:
                 conn.execute("UPDATE conflicts SET status=?, ended_at=COALESCE(?, ended_at) "
                              "WHERE save_id=? AND id=?", (status, ended_at, save_id, conflict_id))
             conn.commit()
-        return {"ok": True, "id": conflict_id, "status": status}
+        result = {"ok": True, "id": conflict_id, "status": status}
+        # SYS-7c/7d (#189): a war ENDING settles peace consequences — reparations + sector transfers. Runs
+        # OUTSIDE the lock above (the settlers re-acquire it; the non-reentrant lock would deadlock inside).
+        if status in ("ceasefire", "ended") and parties:
+            result["peace"] = self._settle_war_end(save_id, parties["faction_a"], parties["faction_b"])
+        return result
 
     def reconcile_world_from_relations(self, save_id: str, war_threshold: float = -0.75) -> dict:
         """Tier-1 world model: derive CONFLICTS, WORLD EVENTS and ceasefire AGREEMENTS from the live

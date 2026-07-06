@@ -24,27 +24,41 @@ new subsystems LAST). Each is scoped to EXTEND existing infra (reconciled), not 
 Forge/selftest + live bridge + in-game (ADR-G3).
 
 TIER 1 — FINISH THE CONVERSATIONAL CORE (highest leverage; mostly extend):
-- SYS-1 `spec'd` Dialogue event-awareness: NPCs proactively raise the most salient live world_event / fleet
-  movement in chat (briefing already carries them — make the NPC SURFACE them). Extend build_situation_briefing.
-- SYS-2 `spec'd` NPC INITIATIVE (docs 10+01): an NPC HAILS the player first when a salient event or relationship
-  threshold fires. Ride the existing event queue + LLM cadence gate. Validate: unsolicited in-game hail.
+- SYS-1 ✅ 2026-07-05 → ROADMAP #185 (salient_event_for_npc + "ON YOUR MIND" nudge in build_situation_briefing;
+  live 6/6). ◐ experience gate: Ken sees an NPC raise a live event unprompted in-game.
+- SYS-2 ✅ 2026-07-05 → ROADMAP #187 (_maybe_event_hail reuses player_comms + salient_event_for_npc; live 5/5).
+  ◐ experience gate: Ken sees an unsolicited faction hail on the comms panel in-game.
 - SYS-3 `spec'd` Trading-through-dialogue (01): NPC offers/barters wares + station modules in chat, priced by
   relationship/persona. NEW — ground vs vanilla trade offer. Validate: a chat deal moves credits/ware in-game.
 - (M2 in-game VOICING confirm = Ken's eyeball; tracked in the M-chain task.)
 
 TIER 2 — LIGHT UP EVENTS (force-multiplies dialogue + diplomacy):
-- SYS-4 `spec'd` AI EVENT GENERATOR (02): mint multi-category world_events (political/military/economic/social/
-  mysterious/rumor) grounded in live faction/economy state, then ride the existing gossip spread (#175).
-  Budget-gated via _gated_completion. Validate: generated event → briefing → spreads NPC→NPC.
-- SYS-5 `spec'd` Event EVOLUTION (02/10): events update/resolve over the maintenance-tick cadence (vs fire-once) +
-  economic ripple. Extend decision_tick maintenance tier.
+- SYS-4 `spec'd` AI EVENT GENERATOR (02): DETERMINISTIC (prose≠state) — `generate_world_events(save)` follows the
+  agreement_candidates pattern: derive multi-category world_events from REAL state — POLITICAL (high mutual
+  resentment, not at war), ECONOMIC (severe shortage), SOCIAL (war-weariness in a long/intense war). Deduped by
+  `gen:<cat>:<key>` source, capped, on the maintenance tick; then the existing gossip spread (#175) carries them
+  and SYS-1 surfaces them. NO LLM for the STATE (the narrator adds flavor on top). Validate: generated events
+  across categories + dedup on re-run + exclusions.
+- SYS-4 ✅ 2026-07-05 → ROADMAP #190 (generate_world_events, deterministic 3-category, deduped, on maintenance
+  tick; live 7/7 + dtick 8/8). Completes the generate→spread→surface→hail chain.
+- SYS-5 `spec'd` Event EVOLUTION (02/10): events update/RESOLVE over the maintenance cadence (vs fire-once) —
+  e.g. a generated `gen:*` event whose triggering condition has cleared gets a resolution follow-up event +
+  retired; economic ripple. Extend the maintenance tier beside generate_world_events.
 
 TIER 3 — DIPLOMACY CONSEQUENCE LAYER (negotiation exists; execution doesn't):
 - SYS-6 `spec'd` Diplomacy ROUNDS (03; = blueprint P, spec'd #154): turn-taking faction moves with realistic
   delays so politics unfold believably. Ride the strategic tick.
-- SYS-7 `spec'd` Consequence EXECUTION: wire negotiated agreement TYPES to REAL effects — recurring tribute
-  payment, lump-sum reparations transfer, alliance-shatter-on-war, sector-transfer record. Today they're
-  negotiated (score/accept) but move no credits/sectors.
+- SYS-7 Consequence EXECUTION (wire negotiated agreement TYPES to REAL effects):
+  - SYS-7a ✅ 2026-07-05 → ROADMAP #186 (alliance-shatter-on-war; live 6/6). Note: in-force agreement status
+    is "accepted", NOT "active" — filter accordingly.
+  - SYS-7b ✅ 2026-07-05 → ROADMAP #188 (settle_tributes: balanced record_budget_spend/income, affordability-
+    gated, on the maintenance tick; live 7/7 + dtick 8/8). TREASURY MODEL banked below.
+  - SYS-7c ✅ 2026-07-05 → ROADMAP #189 (_settle_reparations on war-end; marked settled; live 8/8).
+  - SYS-7d ✅ 2026-07-05 → ROADMAP #189 (_transfer_sectors_on_peace; sector_transfers term; live 8/8).
+  SYS-7 (diplomacy consequence layer) COMPLETE — 7a/7b/7c/7d all live. Diplomacy thread remainder: SYS-8 defection.
+  TREASURY MODEL (reconcile #188): faction treasury is DERIVED (budget_capacity = owned stations × 250k × health);
+  the mutable part is `faction_budget.spent`. Move money with record_budget_spend (debit) + record_budget_income
+  (credit, spent may go negative = surplus). Affordability gate = validate_earned_transfer. In-force status="accepted".
 - SYS-8 `spec'd` Defection/splinter (03): a minor faction breaks from its parent + reintegration path.
 
 TIER 4 — HARDEN ACTIONS (09; mostly done):

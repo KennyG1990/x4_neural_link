@@ -1,5 +1,90 @@
 # X4 Neural Link + AI Influence Roadmap
 
+### #190 🌍 SYS-4 — DETERMINISTIC world-event GENERATOR (the galaxy makes its own stories) — ✅ 2026-07-05
+- Gap (#184, doc 02): world_events mostly RECORDED game-state changes; nothing proactively GENERATED multi-
+  category stories. Scoping call (prose≠state): a DETERMINISTIC generator grounded in sim truth, not an LLM
+  inventing events (uncontrolled spend + non-deterministic state). The narrator adds flavour on top.
+- Built: `generate_world_events(save)` follows the `agreement_candidates` pattern — mints POLITICAL (resentful
+  pair not yet at war), ECONOMIC (critical shortage), SOCIAL (war-weariness in a long/intense war) events from
+  live relationships/economy/conflicts. Deduped by a `gen:<cat>:<key>` source over a recent window, capped,
+  excludes non-diplomatic factions (xenon/khaak/criminal/…). Wired into the maintenance tick.
+- VALIDATED (cited): `event_generation_selftest` **7/7 LIVE** (political_minted · economic_minted · social_minted
+  · three_categories · excluded_faction_silent · events_persisted · dedup_on_rerun) + `decision_tick_selftest`
+  **8/8 LIVE** (events_generated coupled into maintenance). No regressions (peace 8/8, dialogue-awareness 6/6).
+  Route `/api/ops/event_generation_selftest`.
+- **CHAIN COMPLETE:** SYS-4 generates → M3 (#175) spreads NPC→NPC → SYS-1 (#185) surfaces in chat → SYS-2 (#187)
+  hails the player → SYS-7 consequences feed more events. The "living galaxy that talks back" loop, end-to-end.
+- SYS-5 (event EVOLUTION — events update/resolve over time vs fire-once) is the remaining doc-02 slice.
+
+### #189 🕊️ SYS-7c/7d — peace CONSEQUENCES: reparations paid + sectors transferred — ✅ 2026-07-05
+- Gap (#184): peace was negotiated but moved nothing. Both slices reuse the banked treasury model (#188) + the
+  war-end hook, so they were cheap.
+- Built: `set_conflict_status(ceasefire|ended)` now calls `_settle_war_end` (outside its lock — settlers
+  re-acquire it). **7c** `_settle_reparations`: an in-force `reparations` agreement pays ONCE — balanced lump sum
+  (record_budget_spend/income), affordability-gated, marked "settled" so it never double-pays. **7d**
+  `_transfer_sectors_on_peace`: reads a `sector_transfers` term ([{sector_id, to}]) from any in-force agreement
+  between the belligerents and sets the sector's owner_faction (idempotent). Both log world_events (→ SYS-1).
+- VALIDATED (cited): `peace_consequences_selftest` **8/8 LIVE** (peace_block_returned · reparations_paid ·
+  payer_debited · receiver_credited · reparations_marked_settled · sector_transferred · sector_owner_now_teladi ·
+  world_events_logged). No regressions (tribute 7/7, alliance_shatter 6/6, decision_tick 8/8). Route
+  `/api/ops/peace_consequences_selftest`.
+- **SYS-7 (diplomacy consequence layer) COMPLETE:** 7a alliance-shatter · 7b tribute · 7c reparations · 7d sector
+  transfer — all live. Remaining in the diplomacy thread: SYS-8 defection/splinter.
+
+### #188 💰 SYS-7b — TRIBUTE actually moves money (diplomacy consequence layer) — ✅ 2026-07-05
+- Gap (#184): tribute was a NEGOTIABLE agreement TYPE that moved no credits. Reconcile finding: the faction
+  "treasury" is DERIVED (budget_capacity = owned stations × 250k), but `faction_budget.spent` is a STORED,
+  mutable ledger — and `record_budget_spend` / `record_budget_income` are a documented matched debit/credit pair.
+- Built: `settle_tributes(save)` — one cycle per active tribute agreement: affordability-gated
+  (`validate_earned_transfer`), then a BALANCED transfer (payer `record_budget_spend`, receiver
+  `record_budget_income` — same amount), a broke payer DEFAULTS (no phantom credits), non-tribute agreements
+  untouched, world_event logged. `_tribute_amount` reads the agreement terms (default 50k). Wired into the
+  strategic tick's MAINTENANCE tier (beside the rumor/gossip/faction-memory sweeps).
+- VALIDATED (cited): `tribute_settlement_selftest` **7/7 LIVE** (one_paid_one_defaulted · total_transferred ·
+  payer_debited · receiver_credited · broke_payer_defaults · world_event_logged · alliance_untouched) +
+  `decision_tick_selftest` **8/8 LIVE** (tributes now asserted in the maintenance coupling). No regressions
+  (npc_initiative 5/5, alliance_shatter 6/6). Route `/api/ops/tribute_settlement_selftest`.
+- Note: settles once per maintenance tick (≈ periodic), not per game-day — a day-gate is a later refinement.
+- SYS-7 remaining: 7c lump-sum reparations transfer (reuses the same pair) · 7d sector-transfer · SYS-8 defection.
+
+### #187 📡 SYS-2 — NPC INITIATIVE: a faction hails the player first over salient news — ✅ 2026-07-05 (exp ◐)
+- Gap (#184, doc 10+01): "NPCs can hail you and open a conversation first." The `player_comms` reach-out infra
+  (SPEC 1j) existed but fired ONLY on autonomous decisions — never on a fresh salient event.
+- Built: `_maybe_event_hail(save, fid)` — event-driven initiative reusing the player_comms deque + drain + the
+  cooldown, and the `salient_event_for_npc` selector (SYS-1). A faction hails when it has fresh news AND a reason
+  to reach out (near the player / standing grudge / owed favour / galaxy-wide big news). Wired into the influence
+  loop as an `elif` after `_maybe_player_comms` (shared budget; one faction never double-comms a tick).
+- VALIDATED (cited): `npc_initiative_selftest` **5/5 LIVE** (faction_hails_on_salient_news · hail_enqueued_to_
+  drain · carries_named_sender · cooldown_blocks_repeat · silent_without_news). SYS-1 + SYS-7a re-run green (no
+  regression). Route `/api/ops/npc_initiative_selftest`.
+- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when Ken sees an unsolicited faction hail on the comms panel in-game.
+
+### #186 ⚔️ SYS-7a — alliances SHATTER when war breaks out (diplomacy consequence layer) — ✅ 2026-07-05
+- Gap (#184): diplomacy NEGOTIATES agreements but executes no CONSEQUENCES. First slice: the doc's "alliances
+  automatically shattering when war breaks out."
+- Built: `add_conflict` now auto-calls `_shatter_alliances_on_war` — an active war between A and B collapses ONLY
+  their alliance (status→"shattered"), leaves their other pacts intact, and logs an importance-4 world_event
+  ("the alliance between A and B collapsed…") so NPCs surface it (feeds SYS-1). Hook runs OUTSIDE add_conflict's
+  lock (set_agreement_status re-acquires the non-reentrant lock → would deadlock inside).
+- VALIDATED (cited): `alliance_shatter_selftest` **6/6 LIVE** (returns_shattered_count · belligerent_alliance_
+  shattered · unrelated_alliance_intact · world_event_logged · non_active_no_shatter · already_shattered_not_
+  recounted). SYS-1 re-run **6/6** live (no regression). Route `/api/ops/alliance_shatter_selftest`.
+- SYS-7 remaining (spec'd, BACKLOG): 7b recurring tribute payment · 7c lump-sum reparations transfer · 7d
+  sector-transfer record · defection (SYS-8). Diplomacy consequence layer continues from here.
+
+### #185 🗣️ SYS-1 — NPCs proactively RAISE the most salient event in chat (Tier-1 core) — ✅ 2026-07-05 (exp ◐)
+- Gap (#184): world_events sat PASSIVELY in the briefing — nothing made the NPC bring one up. The doc's promise
+  is "NPCs learn about events organically and bring them up in conversation."
+- Built: `salient_event_for_npc(save, faction)` — picks the ONE event this NPC would plausibly know (own-faction
+  news OR galaxy-wide importance>=4), ranked involvement > importance > recency, with a floor so distant trivia
+  is never raised. `build_situation_briefing` (the live chat path, player2_client:971) now appends a soft
+  "ON YOUR MIND" nudge to bring it up in-character (self-limiting — the LLM won't force it every turn).
+- VALIDATED (cited): `dialogue_event_awareness_selftest` **6/6 LIVE** on the running bridge (own_faction_news_
+  wins · own_faction_flagged · galaxy_big_news_for_teladi · distant_trivia_silent · nudge_in_briefing ·
+  no_event_no_nudge). Route `/api/ops/dialogue_event_awareness_selftest`. Delivery mechanism live-proven; wired
+  into every real chat turn's context.
+- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when Ken sees an NPC raise a live event unprompted in-game.
+
 ### #184 🗺️ GAP ANALYSIS — 11 "AI Influence" system docs vs live code + tiered systems roadmap — ✅ 2026-07-05
 - Ken pointed at the 11 public system docs (`Desktop\X4 AI Influence\AI Influence - Systems\*.md`) and asked for
   a development ORDER. Read all 11; RECONCILED each feature against the live bridge+mod by GREP (not inference).

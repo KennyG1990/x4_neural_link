@@ -198,6 +198,24 @@ class NeuralLinkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/ops/faction_memory_bound_selftest":
             self._send_json(200, self.router.faction_memory_bound_selftest())
             return
+        if parsed.path == "/api/ops/dialogue_event_awareness_selftest":
+            self._send_json(200, self.router.dialogue_event_awareness_selftest())
+            return
+        if parsed.path == "/api/ops/alliance_shatter_selftest":
+            self._send_json(200, self.router.alliance_shatter_selftest())
+            return
+        if parsed.path == "/api/ops/npc_initiative_selftest":
+            self._send_json(200, self.router.npc_initiative_selftest())
+            return
+        if parsed.path == "/api/ops/tribute_settlement_selftest":
+            self._send_json(200, self.router.tribute_settlement_selftest())
+            return
+        if parsed.path == "/api/ops/peace_consequences_selftest":
+            self._send_json(200, self.router.peace_consequences_selftest())
+            return
+        if parsed.path == "/api/ops/event_generation_selftest":
+            self._send_json(200, self.router.event_generation_selftest())
+            return
         if parsed.path == "/api/ops/llm_meter_selftest":
             self._send_json(200, self.router.llm_meter_selftest())
             return
