@@ -4702,7 +4702,7 @@ rebuilt from roadmap spec + grounded against the unpacked vanilla UI, not from a
 
 These are scoped for a future session. Each names the REAL tables/fields/endpoints that already exist, so
 the work is "feed + derive + verify", not "design from scratch". Ground any X4 API against the unpacked
-vanilla files (`DEV_ENV/Games/X4 Foundations/Files/unpacked`) — do not guess.
+vanilla files (`%X4_GAME%/Files/unpacked`) — do not guess.
 
 ### SPEC 1 — Economy "Dep." column = `dependency_on_player` (player-trade dependency)
 - **Goal:** fill the economy panel's **Dep.** cell (`app.js` reads `e.dependency_on_player`, 0..1) and the
@@ -6950,7 +6950,7 @@ We are still proving the system headless (DB + Player2). These are the things th
    - **Bridge contract is now self-describing:** `GET /api/contract` (live source of truth — endpoints, request/response shapes, the action whitelist the dispatcher must handle, a djfhe example) + a versioned snapshot at `docs/neural_link_contract.md`. This is what the Forge/author references so mod + bridge never drift.
    - **Player2 API** = reference for *bridge* dev only (the bridge exposes it live at `/api/player2/catalog`, capability-classified); not a contract the mod implements.
    - *Forge note:* `derive?ext=<mod>` drafts an api-registry def from an installed mod; it misses `require`d-module method chains (gave djfhe a thin def) — hand-tune those. Optional future Forge improvement.
-3. **Retire the orphan `G:\…\extensions\x4_neural_link`.** Stale leftover from the retired F:→G: deploy model (last touched ~02:45, before the F:\-only watcher). Not where we develop (live bridge runs from `F:\…\x4_ai_influence\x4_neural_link`, confirmed via `/health`). Delete it in Explorer to remove a copy-confusion magnet. The eventual *in-game* extension (content.xml + md + ui Lua) is a separate package we build later — not this folder.
+3. **Retire the orphan `G:\…\extensions\x4_neural_link`.** Stale leftover from the retired F:→G: deploy model (last touched ~02:45, before the single-drive watcher). Not where we develop (live bridge runs from `F:\…\x4_ai_influence\x4_neural_link`, confirmed via `/health`). Delete it in Explorer to remove a copy-confusion magnet. The eventual *in-game* extension (content.xml + md + ui Lua) is a separate package we build later — not this folder.
 
 ---
 
