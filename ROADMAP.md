@@ -325,7 +325,7 @@
   allowed_after_interval · runtime_tunable_off) · live set-to-200-read-back + restored 150. COUPLING
   CATCH (v2c): the budget_set ROUTE didn't forward the new param — caught by verifying runtime tuning,
   wired. Standing-hazard note: LLM spend surface RE-HARDENED (the burst gap is closed).
-### #171 🧠 M1 — MEMORY WORTHINESS GATE + DISTILLATION (Ken's exclude verbatim transcripts from memory) — ✅ 2026-07-05
+### #171 🧠 M1 — MEMORY WORTHINESS GATE + DISTILLATION (exclude raw transcripts from memory) — ✅ 2026-07-05
 - Ken's live finding, root-caused: `promote_durable_facts` stored raw `txt[:300]` (verbatim) with the only
   gate being tier≠routine — so a QUESTION that keyword-matched 'war' ("why are you at war?") classified as
   category war→core and became a VERBATIM CORE MEMORY. New deterministic (no-LLM, spend-clean) layer:
