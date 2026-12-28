@@ -1338,8 +1338,7 @@ class NeuralRouter:
                         options.append({"key": f"hire:{lv}",
                                         "label": f"Hire contractors to {lv.replace('_', ' ')} "
                                                  f"(~{est:,} Cr, {pct:.0f}% of our liquid treasury)"})
-                    # A6 seek_ceasefire slice (Ken doctrine 2026-07-02: "politics to avoid war while they build
-                    # their economy, not all their money to contractors"): a BROKE faction gets the political
+                    # A6 seek_ceasefire slice (Ken doctrine 2026-07-02: use diplomacy to delay conflict while preparing): a BROKE faction gets the political
                     # option. Broke = contract unpriceable (est<=0, treasury-capped) or the estimate would eat
                     # >=50% of liquid treasury. Only toward a war-ELIGIBLE counterparty (#65 — never
                     # xenon/khaak/criminal). The engine makes the option LEGAL; Player2 chooses.
@@ -1469,7 +1468,7 @@ class NeuralRouter:
             chk("ceasefire_agreement_created", any((a.get("kind") == "ceasefire" or a.get("type") == "ceasefire")
                                                    and a.get("party_b") == "teladi"
                                                    for a in store.list_agreements(sid)))
-            # Ken defect 2026-07-02 repro ("this patrol contract objective says deliver supplies"):
+            # Ken defect 2026-07-02 repro (patrol objective incorrectly referred to a delivery):
             # supply_shortage legal = [deliver, escort]; legacy hire guessed type=patrol, verb snapped to
             # deliver, type never followed. Invariant: job_type == _VERB_TO_JT[final verb].
             sop = store.create_or_get_operation(sid, "argon", "supply_shortage", "s:argon:ss:teladi:X",

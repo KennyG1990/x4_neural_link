@@ -104,7 +104,7 @@ def classify_text(text: str) -> str:
 
 
 # M1 (#171) — memory WORTHINESS + distillation. A durable fact records an EVENT / COMMITMENT / CLAIM —
-# NOT a question and not routine chatter. (Ken's live finding: "why are you at war?" was classifying as
+# NOT a question and not routine chatter. (Ken's live finding: explain the reason for war was classifying as
 # category 'war'→core and being stored VERBATIM as a memory.)
 _INTERROGATIVE_LEAD = re.compile(
     r"^\s*(what|why|how|when|where|who|which|whose|is|are|was|were|do|does|did|can|could|"
@@ -4792,7 +4792,7 @@ class MemoryStore:
             trust = float(rel.get("trust") or 0)
             if trust <= -50:
                 continue
-            # A3 ACCESS TIERS (Ken 2026-07-02: "5 aborts should be FELT in what's offered"): the trust ledger
+            # A3 ACCESS TIERS (Design 2026-07-02: reduce available offers after five abandoned jobs): the trust ledger
             # IS the behavioral record (+3 completion / -2 abort). PROBATION (trust <= -10): only low-value
             # contracts are entrusted to a chronically unreliable contractor — high-value work is withheld
             # before any binary cutoff. In-game rep weighting = A3 remainder (rides relations_sync).
@@ -4914,7 +4914,7 @@ class MemoryStore:
     _VERB_NEEDS_FLEET = {"deliver": "trade", "evacuate": "trade"}
 
     def contractor_candidates(self, save_id: str, max_jobs: int = 12) -> list[dict]:
-        """N1 (Ken doctrine 2026-07-02: "the NPCs should actually execute the mission, not just pretend"): the
+        """N1 (Ken doctrine 2026-07-02: require actual mission execution): the
         LEGAL (claimant faction × open job) menu. A faction may bid on an open public contract iff it is not
         the ISSUER, not the TARGET, not criminal/player, its trust toward the issuer is not negative, and its
         ship census actually covers the verb (fight ships; trade ships for logistics verbs). Pure derivation —
@@ -5153,7 +5153,7 @@ class MemoryStore:
         if row and row["task_id"]:
             self.update_task(row["task_id"], status="active", order_id=assigned_order_id or "issued",
                              activated_at=now)
-            # N4b (#145, Ken: "how am I supposed to know what ships are doing what"): when the issued order
+            # N4b (#145, Design: identify the ships involved): when the issued order
             # serves an NPC-CLAIMED contract, name the ACTUAL HULL in a narrator-worthy event — the player can
             # map-search the ship name. SPEC 1l: no ids; ship name + sector are world terms.
             try:
@@ -5470,8 +5470,7 @@ class MemoryStore:
                                                                "assessment window; no action commissioned.")
                     cooled += 1
                 continue
-            # A1 PROPORTIONALITY FLOOR (Ken doctrine 2026-07-02: "a single small ship being attacked should not
-            # spool up" an operation): a NEW op requires an assessed PATTERN — >=2 events OR a single event big
+            # A1 PROPORTIONALITY FLOOR (Ken doctrine 2026-07-02: avoid escalation over a lone small craft an operation): a NEW op requires an assessed PATTERN — >=2 events OR a single event big
             # enough to matter (magnitude >= OP_MIN_MAGNITUDE). Below the floor the pressure stays in the events
             # ledger (it re-aggregates every tick and crosses the floor if the pattern continues). An EXISTING
             # op for this threat still receives evidence updates regardless.
@@ -5836,7 +5835,7 @@ class MemoryStore:
             verb = self._JT_TO_VERB.get(jt, "patrol")
             if legal and verb not in legal:
                 verb = legal[0]
-            # Ken defect 2026-07-02 ("this patrol contract objective says deliver supplies"): once the verb is
+            # Ken defect 2026-07-02 (patrol objective incorrectly referred to a delivery): once the verb is
             # final, the TYPE follows it — title, MD gate, and SMESC statement can never diverge again.
             jt = self._VERB_TO_JT.get(verb, jt)
             job = self.create_or_update_job(save_id, faction, jt, target_sector=sector, target_faction=target,

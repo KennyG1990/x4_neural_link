@@ -3,7 +3,7 @@
 > Workflow v2: sessions START here. States: `spec'd` · `in-progress` · `blocked(<on>)` · `watch`.
 > Closing an item = delete it here + write the dated, validation-cited entry in ROADMAP.md (Ken commits via
 > Antigravity — agents never run git).
-> History NEVER lives in this file. Verified history: ROADMAP.md. Decisions: F:\StarForge\wiki\x4-neural-link\decisions.md.
+> History NEVER lives in this file. Verified history: ROADMAP.md. Decisions: %NOTES%\wiki\x4-neural-link\decisions.md.
 > ⚠ AGENTS: never read-modify-write this (or any) file through the SANDBOX MOUNT — stale reads truncate content
 > (bit us twice 2026-07-01). Use the host file tools (Read/Edit/Write).
 
@@ -121,8 +121,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
 3. G5 load-time cleanup: cancel stale savegame offer instances (700 Cr / 7M Cr rows).
 
 ## Keystone (player-facing)
-- **N — NPC CONTRACTOR EXECUTION (spec'd 2026-07-02, Ken: "why are the NPCs not taking these missions? ...the
-  NPCs should actually execute the mission, not just pretend").** The market was DESIGNED claimant-agnostic
+- **N — NPC CONTRACTOR EXECUTION (spec'd 2026-07-02, Design: investigate low mission uptake).** The market was DESIGNED claimant-agnostic
   (claim_job takes any claimant; memory.py:4371 "NPC/faction claimants... read the full table via their own
   decision drivers") but no NPC decision driver or execution exists — jobs sit until the player takes them or
   escalation/battle-resolution clears them. Constitution: execution must be REAL, never prose. Slices:
@@ -155,15 +154,14 @@ the failing check name / first trace line, not just "unreachable") logged below 
   AND payable in-game (the #97 standard) for the OPORD gameplay to count as delivered. R1 escort ✅ paid ·
   R3 patrol ◐ · R2/R4-R11 spec'd. A4 (verb engine) is the shared substrate; each R-row is then a thin slice.
   Flip rows only with cited in-game evidence.
-- **A — ASSESSMENT LINKAGE (parent; Ken doctrine 2026-07-02: "these things need to be linked to the cause")**
+- **A — ASSESSMENT LINKAGE (parent; Ken doctrine 2026-07-02: connect outcomes to causes)**
   Every mission must trace to the ASSESSED event that spooled it; the NATO sequence's assessment phase is the
   source of record, not accept-time improvisation.
   - ~~A1~~ ✅ 2026-07-02 → ROADMAP #99 (floor OP_MIN_EVENTS=2/OP_MIN_MAGNITUDE=6 + assessment record with
     threatened_assets in op evidence; recognize_selftest 12/12 live). A2 now has its binding pool.
   - A2 `◐ GENERALIZED 2026-07-02` → ROADMAP #101 + #113 (verb-aware bind: escort→surviving ship,
     defend→damaged station; every gate reads the assessment first; destroy sector-scoped = honest limit).
-    IN-GAME proof pending: "CAUSE-LINKED bind" debuglog lines on the next combat-op escort/defend contracts. (Ken doctrine 2026-07-02: "the escort target needs a
-    goal... 'you will escort your target to safety', not 'in circles for 20 minutes'"): at op formation record
+    IN-GAME proof pending: "CAUSE-LINKED bind" debuglog lines on the next combat-op escort/defend contracts. (Ken doctrine 2026-07-02: assign the escort target a destination): at op formation record
     "assets under threat" (victim ships/routes from the triggering hostile events) into op evidence; accept-time
     binding draws from that list (alive → bind), fallback = victim-faction freighter transiting the AO/route;
     NO cause-linked candidate → do NOT post an escort (rule: bindable CAUSE-LINKED object). THE GOAL IS PART OF
@@ -182,9 +180,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     ~~seek_ceasefire~~ ✅ 2026-07-02 → ROADMAP #124 (broke+war-eligible → political option; route_decision
     12/12; in-game observation of a live broke faction choosing politics = ◐ rides the decision cadence).
     ~~threat-scaled treasury fraction~~ ✅ 2026-07-02 → ROADMAP #126 (pricing 11/11).
-    REMAINDER: in-game observation of a real accept_risk convoy loss feeding back (cadence-gated ◐). ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (Ken doctrine 2026-07-02: "they should be using
-    politics to avoid war while they build their economy, not giving all their money to contractors... they
-    literally have hundreds of ships"): BEFORE commissioning a contract, Player2's decision must weigh the
+    REMAINDER: in-game observation of a real accept_risk convoy loss feeding back (cadence-gated ◐). ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (Ken doctrine 2026-07-02: use diplomacy to defer war during preparations): BEFORE commissioning a contract, Player2's decision must weigh the
     LEGAL OPTIONS with real costs attached: (a) TASK OWN FLEET — fleet_strength shows availability (antigone:
     283 fight ships); cost = opportunity/attrition risk, not treasury; (b) HIRE CONTRACTOR — treasury cost,
     capped as % of available (a 2.1M faction posting 232k patrols = 11% of liquidity on ONE contract is
@@ -227,14 +223,13 @@ the failing check name / first trace line, not just "unreachable") logged below 
     panel browser-confirmed). **W1-W5 ALL BUILT.** Remaining W items: `war_industry_enabled` cadence flip
     after the first LIVE placement is observed (organic force demand) · supply demand scaled by order size
     (#151 pick) · galaxy topology (W-adjacent).
-- **⭐ UNIFIED DESIGN SPEC (2026-07-04, ROADMAP #157): `F:\StarForge\wiki\x4-neural-link\
+- **⭐ UNIFIED DESIGN SPEC (2026-07-04, ROADMAP #157): `%NOTES%\wiki\x4-neural-link\
   unified-design-spec.md` is now the CANON consolidation of the five design docs — build-order table
   §11 (N-1…J-1). New work in the N/E/P/S/G/M/J lanes cites ITS sections; keystone B's D/T/P/S chains
   remain the player-experience umbrella (C chain = §6's presentation layer; P chain = §7's autonomous
   lane; T chain = §6/P-3).** First buildable unit: **N-1** (agreements schema extension + event history
   + expiry sweep).
-- **I — INTRIGUE: rumors, espionage, false flags (Ken 2026-07-05: "these things are important, even if
-  they are lies"). CONSTITUTIONAL KEY: prose ≠ truth, but BELIEF IS STATE — a lie creates a CLAIM record
+- **I — INTRIGUE: rumors, espionage, false flags (Design 2026-07-05: retain relevant intelligence even when false). CONSTITUTIONAL KEY: prose ≠ truth, but BELIEF IS STATE — a lie creates a CLAIM record
   consumed by existing machinery (emotions, assessments, deciders); validators/relations never touched
   directly. Lying works, lying costs, exposure brands you.**
   - **I0 `spec'd` THE SEED/ASK DISTINCTION (Ken 2026-07-05 + #163's empirical proof — THE key design):**
@@ -267,8 +262,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     attacker=UNKNOWN in hostile_events; rumors SUPPLY attribution for unattributed incidents (the
     false-flag loop: manufacture incident → name your enemy → recognition pipeline reacts). NPC
     factions may later use the same lane (P-chain espionage).
-  - **CANONICAL ACCEPTANCE SCENARIO (Ken 2026-07-05): player says "I bring intel that the Argon are
-    sending fleets to destroy you."** → claim recorded (accused=argon, type=fleet_threat) → credibility
+  - **CANONICAL ACCEPTANCE SCENARIO (Ken 2026-07-05): player says report a potential Argon fleet attack** → claim recorded (accused=argon, type=fleet_threat) → credibility
     vs TRUTH ledger (real fleet census deltas + Argon presence near listener's sectors + standing +
     player trust/lie history; nothing nearby = disbelieved IN CHARACTER off the console) → believed:
     fear/resentment up (bounded) + LOW-CONFIDENCE threat evidence into assessments → defensive
@@ -280,7 +274,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - I6 `spec'd` GOSSIP PROPAGATION: claims spread via social-graph publicity + blueprint §13.5 delays
     (witnessed → same faction → allies → rumor), so a lie told on one station takes time to reach High
     Command — and mutates who believes what.
-- **CFG — TICK CONTROL PANEL / mod config menu (Ken 2026-07-05: "every tick we do should be adjustable").**
+- **CFG — TICK CONTROL PANEL / mod config menu (Design 2026-07-05: make tick intervals configurable).**
   Reconcile 2026-07-05 found the tick inventory scattered across three layers — the spec unifies them.
   Two prerequisites, then the menu.
   - **THE TICK INVENTORY (grounded, 2026-07-05 — the set the panel must cover):**
@@ -343,14 +337,12 @@ the failing check name / first trace line, not just "unreachable") logged below 
   Source docs: X4_AI_Influence_Blueprint2.md §27 Definition of Done + the feasibility report. Audit verdict:
   strategic half ~90% built+proven; person-first social half ~35%. Four chains, in value order (Ken's
   benchmark first). Each chain follows the workflow; EXPERIENCE gates per ADR-G3.
-  - **D — WAR-BY-CONVERSATION (persuasion → validated relation/war shift).** Ken's own bar: "I talked a lord
-    into a war immediately" (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
+  - **D — WAR-BY-CONVERSATION (persuasion → validated relation/war shift).** Ken's own bar: avoid immediate escalation from one conversation (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
     models — the chat pipeline (npc_complete), the negotiation door (submit_negotiation_intent + agreements),
     the ported dynamicwardiplomacy relation model, relations_sync, and the action whitelist. Never free-form.
     - ~~D1~~ ✅ bridge 2026-07-04 → ROADMAP #155 (persuasion_selftest 17/17 after C1 tones #156; refusals
       never reach the LLM; DARK behind `persuasion_enabled`; manual door /api/ops/persuade&tone=).
-    - **⭐ D3-BRIDGE `spec'd — ACTIVE NEXT (Ken 2026-07-05: "persuading a faction into war… sounds more
-      interesting than I gave it credit for"; NO UI dependency — pure bridge):** wire persuade() into the
+    - **⭐ D3-BRIDGE `spec'd — ACTIVE NEXT (Design 2026-07-05: diplomatic persuasion should take effort; NO UI dependency — pure bridge):** wire persuade() into the
       LIVE CHAT path. When the player's message to a FACTION-AUTHORITY persona (rep/High Command only —
       §6 authority model; a mechanic can't broker war) contains a relation ask, the chat handler routes
       it: (a) deterministic intent gate — detect ask + target + direction (declare war on X / make peace
@@ -400,7 +392,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
         direction, input-in-slot on option 4). REMAINING: Ken's EXPERIENCE verdict · C2-POLISH unit:
         `open_conversation_menu` signature research → wheel re-render on reply (kills label lag + late
         type-slot restore) · empty-SEND feedback · END placement · then C1b odds on stakes wedges.
-        **DEFERRED (Ken 2026-07-05: "that is UI work we can do later") — the whole C2-POLISH unit +
+        **DEFERRED (Design 2026-07-05: defer interface changes) — the whole C2-POLISH unit +
         remaining C-chain UI parks here until called; non-UI lanes (C1b engine half, N/E/P/S, unified
         spec phases) take priority.**
       EXPERIENCE gate: Ken holds an entire conversation wheel-only, radial on screen.
