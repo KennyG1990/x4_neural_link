@@ -104,7 +104,7 @@ def classify_text(text: str) -> str:
 
 
 # M1 (#171) — memory WORTHINESS + distillation. A durable fact records an EVENT / COMMITMENT / CLAIM —
-# NOT a question and not routine chatter. (Ken's live finding: explain the reason for war was classifying as
+# NOT a question and not routine chatter. (Live finding: explain the reason for war was classifying as
 # category 'war'→core and being stored VERBATIM as a memory.)
 _INTERROGATIVE_LEAD = re.compile(
     r"^\s*(what|why|how|when|where|who|which|whose|is|are|was|were|do|does|did|can|could|"
@@ -547,7 +547,7 @@ class MemoryStore:
                 )
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_losses_faction ON war_losses(save_id, faction_id, ts)")
-            # ---- Event-grounded conflict ledger (#62, Ken/Codex): REAL hostile actions at LOCATIONS ----------
+            # ---- Event-grounded conflict ledger (#62, Codex): REAL hostile actions at LOCATIONS ----------
             # The source of truth for who-hit-whom-where. conflicts/war_losses/intensity/cause are DERIVED from
             # these — never from relation thresholds or decisions. Captured only from observed in-game events.
             conn.execute("""
@@ -3056,7 +3056,7 @@ class MemoryStore:
                 "resentment": resentment, "debt": debt}
 
     # --- SPEC 1f (Level 3): LLM persona-reaction write-back to the emotional factors ----------------
-    # 🔒 LOCKED VOLATILITY (Ken 2026-06-25). Absolute per-event caps (persona scaling happens upstream in
+    # 🔒 LOCKED VOLATILITY (2026-06-25). Absolute per-event caps (persona scaling happens upstream in
     # the router's validate_reaction); resentment/fear are floored at 0 (negatives meaningless); decay ages
     # them toward 0 so grudges fade if not reinforced (anti-spiral). Tune these constants to change the feel.
     REACTION_CAPS = {"resentment": (-15, 20), "fear": (-10, 15), "trust": (-15, 10)}
@@ -3530,7 +3530,7 @@ class MemoryStore:
 
     # --- C1b (#165): hybrid dice — legible odds + seeded d20 + degree tiers, FLOOR-LOCKED ------------
     def _reputation_modifier(self, save_id: str, faction_id: str, arguer: str = "player") -> dict:
-        """EARNED-HISTORY 'stat sheet' (Ken's design: your track record IS your Charisma, not an allocated
+        """EARNED-HISTORY 'stat sheet' (design: your track record IS your Charisma, not an allocated
         number). Bonus/penalty to persuasion odds from what the player actually DID: role standing +
         caught-lying history (disbelieved rumor claims). Deterministic."""
         mod = 0.0
@@ -4647,7 +4647,7 @@ class MemoryStore:
         # committed-aware headroom (this job's current reward is already inside committed, so the check below
         # correctly bounds only the INCREMENT)
         headroom = max(0.0, self.budget_available(save_id, fid))
-        # A6 escalation ceiling (Ken 2026-07-02: compounding raises were re-inflating the board past the
+        # A6 escalation ceiling (2026-07-02: compounding raises were re-inflating the board past the
         # posting discipline): an escalated contract may reach POLICY_ESCALATION_FRACTION of available —
         # a bounded premium for unfilled need — and the raise option simply stops being offered beyond it.
         esc_ceiling = headroom * self.POLICY_ESCALATION_FRACTION
@@ -4701,7 +4701,7 @@ class MemoryStore:
     def resolve_job_sector(self, save_id: str, faction_id: str, target_faction: str = "",
                            explicit: str = "") -> str:
         """A location-typed job must point SOMEWHERE real ("the operational area" is a placeholder wearing a
-        uniform — Ken 2026-07-01). Precedence: explicit (op/task sector) → the latest hostile_event sector
+        uniform — 2026-07-01). Precedence: explicit (op/task sector) → the latest hostile_event sector
         involving the pair → the issuing faction's most-attacked recent sector → ''. All sources are observed
         game data; nothing is invented."""
         if str(explicit or "").strip():
@@ -4722,7 +4722,7 @@ class MemoryStore:
 
     def price_job(self, save_id: str, faction_id: str, job_type: str, urgency: int = 0,
                   target_faction: str = "") -> int:
-        """Deterministic THREAT-SCALED contract pricing (fixes the flat-70k / reward-0-crawl defects, Ken audit
+        """Deterministic THREAT-SCALED contract pricing (fixes the flat-70k / reward-0-crawl defects, audit
         2026-07-01): reward = base[type] × (1 + 0.15·urgency) × (1 + conflict intensity vs the target), rounded
         to 1000s, capped by true budget_available. Magnitude flows from hostile_events → conflict intensity →
         urgency → PRICE, so the mission board reads as a threat map priced in credits. Engine math, not an
@@ -4738,7 +4738,7 @@ class MemoryStore:
             pass
         reward = base * (1.0 + 0.15 * max(0, int(urgency or 0))) * (1.0 + max(0.0, min(1.0, intensity)))
         afford = max(0.0, self.budget_available(save_id, faction_id))
-        # A6 slice (Ken doctrine): spend like you can afford it — one contract never commits more than a
+        # A6 slice (doctrine): spend like you can afford it — one contract never commits more than a
         # THREAT-SCALED fraction of available liquidity (#126): a nuisance stays at
         # POLICY_MAX_TREASURY_FRACTION (5%); an existential fight may commit up to POLICY_ESCALATION_FRACTION
         # (10%) immediately — the same premium an ignored contract could escalate to, so posting and
@@ -4751,7 +4751,7 @@ class MemoryStore:
 
     def jobs_committed(self, save_id: str, faction_id: str) -> float:
         """Rewards PROMISED on open/claimed jobs — outstanding liabilities against the faction treasury. Posting a
-        contract commits the money; completion converts committed → spent (Ken's rule: the mission's reward is
+        contract commits the money; completion converts committed → spent (rule: the mission's reward is
         money from the faction's own pocket, not printed)."""
         with self._connect() as conn:
             row = conn.execute("SELECT COALESCE(SUM(reward),0) AS s FROM market_jobs WHERE save_id=? AND "
@@ -4769,7 +4769,7 @@ class MemoryStore:
         standing gate (a faction that deeply distrusts the player doesn't post them contracts: trust > -50).
         NPC/faction claimants do NOT use this filter — they read the full table via their own decision drivers."""
         out = []
-        # A5(a) exclusivity (Ken doctrine: you don't work both sides of one battle): the player's CLAIMED
+        # A5(a) exclusivity (doctrine: you don't work both sides of one battle): the player's CLAIMED
         # contracts define allegiances per AO — an open job issued by the ENEMY of a claimed contract, aimed
         # back at that contract's issuer, in the same AO, is withheld. Empty-sector rows (rare post-#82) match
         # conservatively.
@@ -4914,7 +4914,7 @@ class MemoryStore:
     _VERB_NEEDS_FLEET = {"deliver": "trade", "evacuate": "trade"}
 
     def contractor_candidates(self, save_id: str, max_jobs: int = 12) -> list[dict]:
-        """N1 (Ken doctrine 2026-07-02: require actual mission execution): the
+        """N1 (2026-07-02: missions require actual execution): the
         LEGAL (claimant faction × open job) menu. A faction may bid on an open public contract iff it is not
         the ISSUER, not the TARGET, not criminal/player, its trust toward the issuer is not negative, and its
         ship census actually covers the verb (fight ships; trade ships for logistics verbs). Pure derivation —
@@ -5308,24 +5308,24 @@ class MemoryStore:
         return n
 
     # --- OPORD Phase 2: threat recognition (real hostile events → deduped warning-order operations) -----
-    # A1 proportionality floor (Ken doctrine 2026-07-02): a NEW combat op needs an assessed pattern —
+    # A1 proportionality floor (doctrine 2026-07-02): a NEW combat op needs an assessed pattern —
     # at least this many events, OR one event of at least this magnitude (a capital kill spools alone;
     # a single fighter skirmish does not).
     OP_MIN_EVENTS = 2
     OP_MIN_MAGNITUDE = 6.0
 
     # A3/A6 CONTRACT POLICY — one block, read by eligibility AND pricing (the #102 AAR pick: policy constants
-    # must not drift apart across filters). Ken doctrine 2026-07-02: a faction spends like it can afford —
+    # must not drift apart across filters). Doctrine 2026-07-02: a faction spends like it can afford —
     # no single contract commits more than MAX_TREASURY_FRACTION of its available liquidity (232k on 2.1M
     # available = 11% on ONE patrol was the audited irrationality).
     POLICY_PROBATION_TRUST = -10          # at/below: only low-value contracts offered to the player
     POLICY_PROBATION_REWARD_CAP = 100_000
     POLICY_MAX_TREASURY_FRACTION = 0.05   # one contract never commits >5% of available treasury
     POLICY_ESCALATION_FRACTION = 0.10     # an ESCALATED (ignored, urgent) contract may reach 10% — a premium
-    #                                       for unfilled need, but still bounded (Ken 2026-07-02: escalation
+    #                                       for unfilled need, but still bounded (2026-07-02: escalation
     #                                       was compounding x1.5 past the ceiling, capped only by op reserve)
 
-    # A4 — MISSION TASK VERBS (Ken doctrine + ATP-112; wiki mission-task-verbs / opord-mission-requirements).
+    # A4 — MISSION TASK VERBS (doctrine + ATP-112; wiki mission-task-verbs / opord-mission-requirements).
     # The verb is the contract's TYPE SYSTEM: each carries a binding PRECONDITION (requires), an engine, and a
     # doctrinal success criterion. derive_legal_verbs() reads the op's ASSESSMENT; a verb whose precondition
     # isn't met is ILLEGAL for that contract (the #97 lesson: a patrol squadron made 'escort' illegal).
@@ -5355,7 +5355,7 @@ class MemoryStore:
     }
     _JT_TO_VERB = {"escort": "escort", "patrol": "patrol", "supply": "deliver",
                    "privateer": "interdict", "bounty": "destroy", "recon": "recon"}
-    # A4: verb → job type. THE coupling invariant (Ken defect 2026-07-02: a "Patrol Contract" whose objective
+    # A4: verb → job type. THE coupling invariant (defect 2026-07-02: a "Patrol Contract" whose objective
     # read "DELIVER contracted supplies"): the job TYPE always FOLLOWS the final verb — never set independently.
     _VERB_TO_JT = {"escort": "escort", "deliver": "supply", "interdict": "privateer", "destroy": "bounty",
                    "recon": "recon", "patrol": "patrol", "secure": "patrol", "defend": "patrol",
@@ -5470,7 +5470,7 @@ class MemoryStore:
                                                                "assessment window; no action commissioned.")
                     cooled += 1
                 continue
-            # A1 PROPORTIONALITY FLOOR (Ken doctrine 2026-07-02: avoid escalation over a lone small craft an operation): a NEW op requires an assessed PATTERN — >=2 events OR a single event big
+            # A1 PROPORTIONALITY FLOOR (2026-07-02: a lone small craft must not escalate into an operation): a NEW op requires an assessed PATTERN — >=2 events OR a single event big
             # enough to matter (magnitude >= OP_MIN_MAGNITUDE). Below the floor the pressure stays in the events
             # ledger (it re-aggregates every tick and crosses the floor if the pattern continues). An EXISTING
             # op for this threat still receives evidence updates regardless.
@@ -5746,7 +5746,7 @@ class MemoryStore:
             return {"task_id": task_id, "route": "awaiting_decision",
                     "options": ["commit_own_fleet", "hire_contractors", "ask_ally"]}
         if ttype in {"escort_supply_convoy"}:
-            # A6 MERGE (Ken doctrine: contracts are surge capacity, not reflex): economy convoys are a CHOICE
+            # A6 MERGE (doctrine: contracts are surge capacity, not reflex): economy convoys are a CHOICE
             # too — hire cover, run the convoy at risk, or ask an ally. Previously this type minted a
             # contractor job unconditionally (the flat-70k escort flood's origin, #105 reconcile).
             return {"task_id": task_id, "route": "awaiting_decision",
@@ -5828,14 +5828,14 @@ class MemoryStore:
         if choice == "hire_contractors":
             jt = "privateer" if ttype == "raid_enemy_logistics" else \
                  ("escort" if ttype == "escort_supply_convoy" else "patrol")
-            # THREAT-SCALED + AFFORDABLE pricing (Ken audit 2026-07-01): magnitude→urgency→intensity now sets the
+            # THREAT-SCALED + AFFORDABLE pricing (audit 2026-07-01): magnitude→urgency→intensity now sets the
             # price; budget_available caps it (a broke faction posts unpriced; escalation sweetens if ignored).
             sector = self.resolve_job_sector(save_id, faction, target, explicit=sector)
             legal = self.derive_legal_verbs(op)                       # A4: verb attaches at creation
             verb = self._JT_TO_VERB.get(jt, "patrol")
             if legal and verb not in legal:
                 verb = legal[0]
-            # Ken defect 2026-07-02 (patrol objective incorrectly referred to a delivery): once the verb is
+            # Defect 2026-07-02 (patrol objective incorrectly referred to a delivery): once the verb is
             # final, the TYPE follows it — title, MD gate, and SMESC statement can never diverge again.
             jt = self._VERB_TO_JT.get(verb, jt)
             job = self.create_or_update_job(save_id, faction, jt, target_sector=sector, target_faction=target,
@@ -5849,7 +5849,7 @@ class MemoryStore:
             self.update_task(task_id, status="issued", job_id=str(job.get("id")), issued_at=time.time())
             return {"ok": True, "task_id": task_id, "route": "job:" + jt}
         if choice == "seek_ceasefire":
-            # A6 (Ken doctrine 2026-07-02): a BROKE faction TALKS instead of spending — the task stands down
+            # A6 (doctrine 2026-07-02): a BROKE faction TALKS instead of spending — the task stands down
             # into the political track. Reuses the EXISTING negotiation door + #65 eligibility; no new model.
             try:
                 from . import diplomacy as _dip
@@ -6201,7 +6201,7 @@ class MemoryStore:
         return {"ok": True, "realized": len(realized), "items": realized, "probe": probe}
 
     def reconcile_job_verb_types(self, save_id: str) -> dict:
-        """Self-heal for the 2026-07-02 type/verb divergence (Ken: a 'Patrol Contract' whose objective read
+        """Self-heal for the 2026-07-02 type/verb divergence (a 'Patrol Contract' whose objective read
         'DELIVER contracted supplies'): any OPEN job whose evidence task_verb disagrees with its job_type is
         re-typed to FOLLOW the verb (_VERB_TO_JT — the same invariant route_task now enforces at creation), and
         its job_key is recomputed so dedupe stays coherent. Claimed jobs are left alone (the player accepted
@@ -9172,7 +9172,7 @@ OPORD_PHASES = {
 }
 
 
-# OPORD Execution = 4 doctrinal components (Ken 2026-06-30; grounded in US Army FM 6-0 / ADP 5-0 para-3 doctrine +
+# OPORD Execution = 4 doctrinal components (2026-06-30; grounded in US Army FM 6-0 / ADP 5-0 para-3 doctrine +
 # the British Concept-of-Operations model): Commander's INTENT (purpose + key tasks + end state), SCHEME OF
 # MANOEUVRE (concept of operations — how the force fights from start to finish), MAIN EFFORT (the designated decisive
 # task that receives priority of support), and END STATE ("success is…"). The engine composes the deterministic
@@ -9249,7 +9249,7 @@ def opord_build_smesc(op: dict, coa: dict) -> dict:
         },
         "mission": op.get("mission_statement") or "",
         "execution": {
-            # The 4 doctrinal components of the Execution paragraph (Ken 2026-06-30):
+            # The 4 doctrinal components of the Execution paragraph (2026-06-30):
             "intent": op.get("commander_intent") or "",
             "scheme_of_manoeuvre": scheme,
             "main_effort": main_effort,
@@ -10285,7 +10285,7 @@ def run_opord_generator_selftest() -> dict:
             check("smesc_" + sec, sec in smesc)
         check("execution_tasks", len((smesc.get("execution") or {}).get("tasks") or []) >= 1)
         check("mission_readable", bool(smesc.get("mission")))
-        # Execution = the 4 doctrinal components (Ken 2026-06-30): intent, scheme_of_manoeuvre, main_effort, end_state.
+        # Execution = the 4 doctrinal components (2026-06-30): intent, scheme_of_manoeuvre, main_effort, end_state.
         ex = smesc.get("execution") or {}
         check("exec_intent", bool(ex.get("intent")))
         check("exec_scheme_of_manoeuvre", bool(ex.get("scheme_of_manoeuvre"))
@@ -10447,7 +10447,7 @@ def run_threat_recognition_selftest() -> dict:
         r2 = store.recognize_threats(sid)              # repeat → updates the SAME op
         check("dedupe_updates_same", r2["created"] == 0 and r2["updated"] == 1, str(r2))
         check("still_one_op", len(store.list_operations(sid)) == 1)
-        # A1 PROPORTIONALITY FLOOR (Ken doctrine 2026-07-02): one small event does NOT spool an op —
+        # A1 PROPORTIONALITY FLOOR (doctrine 2026-07-02): one small event does NOT spool an op —
         # the pressure stays in the ledger; a PATTERN (2nd event) crosses the floor.
         store.add_hostile_event(sid, {"attacker_faction": "teladi", "victim_faction": "argon",
                                       "sector": "Profit Center", "magnitude": 3,

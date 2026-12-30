@@ -61,7 +61,7 @@ class Player2Client:
         self._llm_calls = 0
         self._llm_budget = max(0, int(llm_session_budget or 0))
         self._llm_killed = False
-        # #129 LLM SPEND GOVERNOR (Ken billing 2026-07-02: 3,375 calls / $256 / 5.1M tokens vs Bannerlord's
+        # #129 LLM SPEND GOVERNOR (billing 2026-07-02: 3,375 calls / $256 / 5.1M tokens vs Bannerlord's
         # 8-call capture test). A7 shipped unloaded — unlimited by default and the counter died on every
         # watcher reload. Now: DEFAULT-ON sliding-window rate limits (per-minute + per-hour) and a PERSISTENT
         # per-day×source ledger written at the gate (memory store), so spend is visible across restarts.
@@ -79,10 +79,10 @@ class Player2Client:
         self._llm_blocked = 0
         self._llm_chat_reserve = max(0, int(llm_chat_reserve or 0))
         self._llm_color_hour = max(0, int(llm_color_calls_per_hour or 0))
-        # #172 (Ken): AUTONOMOUS-cadence throttle — a MINIMUM interval between BACKGROUND LLM calls (color +
+        # #172: AUTONOMOUS-cadence throttle — a MINIMUM interval between BACKGROUND LLM calls (color +
         # tick-driven decisions), so the galaxy's ambient chatter can't exceed ~1 call / interval regardless
         # of the hourly buckets (which could otherwise BURST). Player chat + player-triggered persuade are
-        # RESPONSIVE and exempt. Default 150s → ~2 autonomous calls / 5 min (Ken's target).
+        # RESPONSIVE and exempt. Default 150s → ~2 autonomous calls / 5 min (the target).
         self._llm_auto_interval = max(0.0, float(llm_autonomous_min_interval_s or 0))
         self._llm_last_auto = 0.0
         self._llm_allow_test = False
@@ -394,7 +394,7 @@ class Player2Client:
             if cls == "test" and not self._llm_allow_test:
                 self._llm_blocked += 1
                 return "Test/stress tools are blocked from real AI calls — set allow_test via /v1/llm/budget_set."
-            # HZ-3 (#191, Ken 2026-07-05): PLAYER-FACING CONVERSATION is the mod's SINGLE front-facing experience
+            # HZ-3 (#191, 2026-07-05): PLAYER-FACING CONVERSATION is the mod's SINGLE front-facing experience
             # and is NEVER throttled — not by budget, rate, or cadence. `cls=="chat"` is exactly that path: the
             # face-to-face chat completion + its RoleRAG-classify / rolling-summary sub-calls + player-initiated
             # persuade + wheel suggestions. It is HUMAN-PACED (one call per player message) so it cannot run away;
@@ -1043,7 +1043,7 @@ class Player2Client:
                 npc_stats[field] = value
         # Grounded crew skill (md/Boarding.xml combinedskill, 0-100): used ONLY to color the persona
         # (a veteran talks like one). NOT stored as a displayed stat — the raw number isn't useful on
-        # the dashboard, per Ken.
+        # the dashboard.
         _stat_line = ""
         _sk = None
         try:
@@ -1110,7 +1110,7 @@ class Player2Client:
             ctx_parts = ["You are " + str(persona.get("name") or "an officer") + ", of the " + faction_id + " faction."]
             if _stat_line:
                 ctx_parts.append(_stat_line)
-        # Ken (2026-06-26): player-facing AUTHORING calls (news bulletins, player comms) get the grounding
+        # 2026-06-26: player-facing AUTHORING calls (news bulletins, player comms) get the grounding
         # CONVERTED to qualitative levels first — the LLM never sees raw sim-numbers ('intensity 100%', 'trust 10',
         # 'aggression 70/100') to copy, so it describes wars and standings vividly in ITS OWN words. The router's
         # output humanizer stays as a last-resort net. Chat/decision calls keep the precise numbers.

@@ -34,7 +34,7 @@ All backlog tasks #1–#67 (+#48/#49) closed; **22/22 selftest suites green**. T
 
 ## Hard rules
 
-- **NEVER hardcode or assume a save_id — anywhere.** Ken starts fresh save files at will to prove new logic against
+- **NEVER hardcode or assume a save_id — anywhere.** Fresh save files are started to prove new logic against
   clean data, and reloads change the uuid (`game_<save_uuid>`). Any save id written in ROADMAP/docs/tests is a
   HISTORICAL record only. ALWAYS resolve the active save at time-of-use: `GET /api/memory/saves` → most-recent
   `last_active_ms`. Old saves in the DB are expected residue — never treat their contents as current state.
@@ -42,7 +42,7 @@ All backlog tasks #1–#67 (+#48/#49) closed; **22/22 selftest suites green**. T
   321KB). Use host Read/Edit/Grep; prove changes via the live bridge after the watcher reloads.
 - Honesty gate: ✅ only when every applicable check passed and is cited by name; player-facing = ✅ only after
   in-game visual proof (else ◐). Update ROADMAP.md at the close of every unit of work.
-- WORKFLOW v2 (2026-07-01): agents NEVER run git — commits are Ken's own via Antigravity (ROADMAP close title =
+- WORKFLOW v2 (2026-07-01): agents NEVER run git — commits are made outside the agents, via Antigravity (ROADMAP close title =
   suggested message); the watcher CI-gates reloads with fast selftests; significant diffs get cross-model peer
   review (Codex ↔ Claude); read BACKLOG.md first (open work) — ROADMAP.md is verified history only; check
   decisions.md (ADRs) during reconcile. Never read-modify-write through the sandbox mount — host file tools only.

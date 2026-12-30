@@ -622,7 +622,7 @@ class NeuralRouter:
         """UNIVERSAL DECISION ADAPTER (Player2 Decision Layer spec §3) — the ONE path every thinking action routes
         through. The deterministic caller passes a grounded BRIEF + a BOUNDED list of legal options
         [{"key","label"}]; the Player2 faction-actor picks ONE in character. On ANY failure (LLM down / timeout /
-        unparsable) the decision is DEFERRED — choice=None, source='deferred' — NEVER math-substituted (Ken's
+        unparsable) the decision is DEFERRED — choice=None, source='deferred' — NEVER math-substituted (the defer
         policy). Writes a full decision_records audit row (§12) and returns its id. The caller then VALIDATES +
         EXECUTES + finalizes the record. Player2 can only pick from the engine menu, so it cannot invent an action."""
         import re as _re
@@ -999,7 +999,7 @@ class NeuralRouter:
     def resolve_offers_llm(self, save_id: str = "", max_n: int = 25) -> dict[str, Any]:
         """SLOW-cadence decision driver (T3): hand each open offer (with a real counterparty) to the Player2 faction
         actor. DEFERRED decisions (LLM down / unparsed) are LEFT PENDING and retried next tick — never math-decided
-        (Ken's defer policy). Only genuine Player2 decisions are recorded; execution/consequences are NF3/OC."""
+        (the defer policy). Only genuine Player2 decisions are recorded; execution/consequences are NF3/OC."""
         offers = [a for a in self.memory.list_agreements(save_id)
                   if a.get("status") in ("pending", "proposed", "pending_response") and (a.get("party_b") or "")]
         decided, deferred, out, errors = 0, 0, [], []
@@ -1338,7 +1338,7 @@ class NeuralRouter:
                         options.append({"key": f"hire:{lv}",
                                         "label": f"Hire contractors to {lv.replace('_', ' ')} "
                                                  f"(~{est:,} Cr, {pct:.0f}% of our liquid treasury)"})
-                    # A6 seek_ceasefire slice (Ken doctrine 2026-07-02: use diplomacy to delay conflict while preparing): a BROKE faction gets the political
+                    # A6 seek_ceasefire slice (doctrine 2026-07-02: use diplomacy to delay conflict while preparing): a BROKE faction gets the political
                     # option. Broke = contract unpriceable (est<=0, treasury-capped) or the estimate would eat
                     # >=50% of liquid treasury. Only toward a war-ELIGIBLE counterparty (#65 — never
                     # xenon/khaak/criminal). The engine makes the option LEGAL; Player2 chooses.
@@ -1468,7 +1468,7 @@ class NeuralRouter:
             chk("ceasefire_agreement_created", any((a.get("kind") == "ceasefire" or a.get("type") == "ceasefire")
                                                    and a.get("party_b") == "teladi"
                                                    for a in store.list_agreements(sid)))
-            # Ken defect 2026-07-02 repro (patrol objective incorrectly referred to a delivery):
+            # Defect 2026-07-02 repro (patrol objective incorrectly referred to a delivery):
             # supply_shortage legal = [deliver, escort]; legacy hire guessed type=patrol, verb snapped to
             # deliver, type never followed. Invariant: job_type == _VERB_TO_JT[final verb].
             sop = store.create_or_get_operation(sid, "argon", "supply_shortage", "s:argon:ss:teladi:X",
@@ -1506,7 +1506,7 @@ class NeuralRouter:
                 "total": len(checks), "checks": checks}
 
     def _deid_prose(self, save_id: str, text: str) -> str:
-        """Faction IDS never reach prose (Ken 2026-07-02: 'split' in a Zyarth Patriarchy order reads as a
+        """Faction IDS never reach prose (2026-07-02: 'split' in a Zyarth Patriarchy order reads as a
         DIFFERENT faction — the raw id `split` IS Zyarth; `freesplit` is Free Families). Whole-word replace of
         every known faction id with its display name. Deterministic composition hygiene, same family as
         _human()'s de-tokenizer."""
@@ -1545,7 +1545,7 @@ class NeuralRouter:
         return out
 
     def compose_job_briefing(self, save_id: str, job: dict) -> str:
-        """G3b (Ken, NATO/CAF doctrine): render the contract briefing as a FIVE-PARAGRAPH ORDER (SMESC). The
+        """G3b (NATO/CAF doctrine): render the contract briefing as a FIVE-PARAGRAPH ORDER (SMESC). The
         player isn't taking odd jobs — they are being cut into a faction's war effort. OPORD-linked jobs pull the
         REAL operation's mission/intent; standalone jobs ground SITUATION in the live conflict ledger.
         Deterministic composition (ADR-002: composition isn't decision)."""
@@ -1555,7 +1555,7 @@ class NeuralRouter:
         tname = self._fac_name(save_id, tgt) if tgt else ""
         sector = str(job.get("target_sector") or "")
         if not sector:
-            # READ-TIME healing for legacy sectorless jobs (Ken 2026-07-01: "the operational area" leaked into
+            # READ-TIME healing for legacy sectorless jobs (2026-07-01: "the operational area" leaked into
             # live briefings/objectives) — resolve from observed data and BACKFILL the row so it sticks.
             sector = self.memory.resolve_job_sector(save_id, fid, tgt)
             if sector and job.get("id"):
@@ -1594,7 +1594,7 @@ class NeuralRouter:
                 if fid in pair and (not tgt or tgt in pair):
                     foe = self._fac_name(save_id, (pair - {fid}).pop() if (pair - {fid}) else tgt)
                     inten = float(c.get("intensity") or 0)
-                    # ENGLISH, not telemetry (Ken 2026-07-01): no raw intensity numbers in a briefing.
+                    # ENGLISH, not telemetry (2026-07-01): no raw intensity numbers in a briefing.
                     phrase = ("open war rages" if inten >= 0.8 else
                               "heavy fighting continues" if inten >= 0.5 else
                               "recurring skirmishes persist" if inten >= 0.2 else
@@ -1620,7 +1620,7 @@ class NeuralRouter:
             enemy_lines.append(f"Sustained pressure reported in {sector}"
                                + (f", attributed to {tname}" if tname else "") + ". Assess enemy intent as harassment "
                                "of trade and logistics; most dangerous course: escalation to capital-class assets.")
-        # Ken doctrine 2026-07-02: b. Friendly Forces = the friendly situation IN THIS MISSION'S AO — the
+        # Doctrine 2026-07-02: b. Friendly Forces = the friendly situation IN THIS MISSION'S AO — the
         # operation's committed elements and local forces — NEVER galaxy-wide fleet totals (the #91 census
         # fallback was doctrinally wrong and is removed).
         if o_sit.get("friendly"):
@@ -1685,7 +1685,7 @@ class NeuralRouter:
         endstate = (op.get("desired_end_state") if op else "") or (
             "pressure reduced and friendly operations proceeding unhindered")
         def _human(s: Any) -> str:
-            # machine tokens (escort_supply_convoy) never reach prose verbatim (Ken 2026-07-01)
+            # machine tokens (escort_supply_convoy) never reach prose verbatim (2026-07-01)
             out = str(s or "").replace("_", " ").strip()
             # de-tokenized words can break articles ("a escort"): fix a→an before vowel sounds
             out = re.sub(r"\b([Aa]) ([aeiouAEIOU])", lambda m: ("An " if m.group(1) == "A" else "an ") + m.group(2), out)
@@ -1696,7 +1696,7 @@ class NeuralRouter:
             scheme = self._deid_prose(save_id, _human(o_exec["scheme_of_manoeuvre"])).rstrip(".") + "."
             conops += f" Concept of operations: {scheme}"
         # The LLM's scheme prose often already states main effort / phasing — only append the
-        # structured-field versions when it doesn't, or EXECUTION says everything twice (Ken screenshot).
+        # structured-field versions when it doesn't, or EXECUTION says everything twice (seen on screen).
         me = o_exec.get("main_effort") or {}
         if isinstance(me, dict) and me.get("task") and "main effort" not in conops.lower():
             conops += f" The main effort is the {self._deid_prose(save_id, _human(me['task']))}."
@@ -1728,7 +1728,7 @@ class NeuralRouter:
                      f"{fname} local forces: maintain current tasking; respond to contact reports.\n"
                      f"c. Coordinating Instructions: engage per standing rules of engagement; avoid neutral "
                      f"shipping; withdraw rather than lose the element.")
-        # 4. SERVICE & SUPPORT — the reward is real treasury money (Ken's rule) + repair/salvage policy
+        # 4. SERVICE & SUPPORT — the reward is real treasury money (rule) + repair/salvage policy
         repair = ""
         try:
             repair = self._deid_prose(save_id, str(((opord.get("service_support") or {}).get("repair_policy")) or ""))
@@ -1749,11 +1749,11 @@ class NeuralRouter:
                     "\n\n3. EXECUTION\n" + execution +
                     "\n\n4. SERVICE & SUPPORT\n" + sustainment +
                     "\n\n5. COMMAND & SIGNAL\n" + command)
-        # the OBJECTIVE is the element's TASK (Ken: the bottom box is the tasking, not a SMESC repeat)
+        # the OBJECTIVE is the element's TASK (the bottom box is the tasking, not a SMESC repeat)
         task = f"Contractor element (you): {task_phrase}. Report completion for payment."
 
         def _fontsafe(s: str) -> str:
-            """X4's UI font renders em-dashes/arrows/typographic quotes as box artifacts (Ken screenshot
+            """X4's UI font renders em-dashes/arrows/typographic quotes as box artifacts (seen on screen
             2026-07-01) — player-facing strings are plain ASCII, full stop."""
             for a, b in (("—", "-"), ("–", "-"), ("→", " then "), ("·", ","),
                          ("‘", "'"), ("’", "'"), ("“", '"'), ("”", '"'), ("…", "...")):
@@ -1894,7 +1894,7 @@ class NeuralRouter:
             rel = store.get_relationship(sid, "argon", "player") or {}
             chk("completion_spends_and_trusts", comp.get("ok") and store.budget_spent(sid, "argon") == spent0 + 50000
                 and float(rel.get("trust") or 0) >= 3, f"spent={store.budget_spent(sid, 'argon')} rel={rel}")
-            # A3 PROBATION TIER (Ken 2026-07-02): chronically unreliable contractor (trust <= -10) sees only
+            # A3 PROBATION TIER (2026-07-02): chronically unreliable contractor (trust <= -10) sees only
             # low-value contracts (<= 100k); a trusted one sees the full board.
             store.upsert_faction(sid, "paranid", name="Paranid")
             j_cheap = store.create_or_update_job(sid, "paranid", "patrol", target_sector="Y", reward=90000)["id"]
@@ -1990,7 +1990,7 @@ class NeuralRouter:
             self.memory.mark_contract_frago(save_id, str(it["job_id"]), float(it["report_ts"]))
         return {"ok": True, "fired": len(items), "news": news, "actions": actions}
 
-    # (test_frago diagnostic route removed 2026-07-02 per D — #86 proven in-game via Ken's logbook)
+    # (test_frago diagnostic route removed 2026-07-02 per D — #86 proven in-game via the logbook)
 
     def contract_frago_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Oracle for #27 bridge half: a frago on a CLAIMED job's operation fires exactly once (idempotent);
@@ -2168,7 +2168,7 @@ class NeuralRouter:
                 <= int(600_000 * store.POLICY_ESCALATION_FRACTION),
                 f"{p_hot} vs ({int(600_000 * store.POLICY_MAX_TREASURY_FRACTION)}, "
                 f"{int(600_000 * store.POLICY_ESCALATION_FRACTION)}]")
-            # A6 escalation bound (Ken board audit 2026-07-02): the raise option vanishes once the escalated
+            # A6 escalation bound (board audit 2026-07-02): the raise option vanishes once the escalated
             # price would exceed POLICY_ESCALATION_FRACTION of available — no compounding past the premium.
             store.budget_capacity = lambda _s, _f: 2_100_000.0
             j_esc = {"reward": int(2_100_000 * store.POLICY_ESCALATION_FRACTION) + 50_000,
@@ -2473,7 +2473,7 @@ class NeuralRouter:
             if res.get("ok"):
                 claimed += 1
                 jrow = next((x for x in self.memory.list_jobs(save_id) if str(x.get("id")) == jid), {})
-                # #143 (Ken's article screenshot): NO RAW IDS IN PROSE (SPEC 1l) — the narrator quoted
+                # #143 (seen in a news article): NO RAW IDS IN PROSE (SPEC 1l) — the narrator quoted
                 # "job_2f61..." into the news. Events describe the contract in WORLD terms; the id lives in
                 # the decision record / job row, never the summary.
                 _sect = jrow.get("target_sector") or ""
@@ -2754,7 +2754,7 @@ class NeuralRouter:
                 "scene": self.run_scheduled_scene(save_id),  # #63: one NPC>NPC scene per strategic tick
                 "job_escalation": self.escalate_stale_jobs_llm(save_id, max_n=2),  # FRAGO reward escalation
                 "contract_frago": self.push_contract_fragos(save_id),  # #27: FRAGOs reach ACTIVE contracts
-                # N2 (#131): NPC contractors on the cadence ONLY after Ken flips the flag post in-game proof
+                # N2 (#131): NPC contractors on the cadence ONLY after the flag is flipped, following in-game proof
                 # of a real contractor dispatch (constitution: no claims without seen execution).
                 "contractor_claims": (self.contractor_claims_llm(save_id, max_n=2)
                                       if bool(self.config.get("contractor_claims_enabled", False))
@@ -3065,7 +3065,7 @@ class NeuralRouter:
             "color_per_hour": 6, "autonomous_min_interval_s": 300.0,
             "persuasion_enabled": False, "contractor_claims_enabled": False, "war_industry_enabled": False,
         },
-        "normal": {  # the shipped defaults — Ken's ~2 ambient calls / 5 min
+        "normal": {  # the shipped defaults — ~2 ambient calls / 5 min
             "tier_interval_operational_s": 300.0, "tier_interval_strategic_s": 900.0,
             "tier_interval_maintenance_s": 600.0, "rate_per_minute": 6, "rate_per_hour": 90,
             "color_per_hour": 20, "autonomous_min_interval_s": 150.0,
@@ -3167,7 +3167,7 @@ class NeuralRouter:
 
     def contractor_ops(self, save_id: str = "") -> dict[str, Any]:
         """N4b (#145): the 'who is doing what' surface — every NPC-claimed contract joined to its leased hull
-        and live status. One pane answers Ken's question: claimant, ship NAME (map-searchable), order, sector,
+        and live status. One pane shows: claimant, ship NAME (map-searchable), order, sector,
         lease status."""
         leases_by_task: dict = {}
         for l in self.memory.list_leases(save_id):
@@ -3528,7 +3528,7 @@ class NeuralRouter:
 
     def llm_spend(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """#129: the governor's live status + the persistent per-day×source call ledger — OUR side of the
-        Player2 billing meter (Ken 2026-07-02: 3,375 calls were invisible to our own books)."""
+        Player2 billing meter (2026-07-02: 3,375 calls were invisible to our own books)."""
         return {"ok": True, "status": self.player2.llm_status(), "ledger": self.memory.llm_spend_summary()}
 
     def llm_budget_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -4173,7 +4173,7 @@ class NeuralRouter:
             self.memory.set_incident_status(save_id, inc["id"], "pending")
             applied = None
         else:
-            # LIVING UNIVERSE (Ken 2026-06-25): autonomous faction decisions apply WITHOUT player approval —
+            # LIVING UNIVERSE (2026-06-25): autonomous faction decisions apply WITHOUT player approval —
             # no confirmation friction, no immersion break. The universe acts on its own; the player reacts.
             applied = self.memory.apply_incident_effects(save_id, action, faction_id, eff_target)
             self.memory.set_incident_status(save_id, inc["id"], "applied")
@@ -4820,7 +4820,7 @@ class NeuralRouter:
             w = store.persuasion_willingness(sid, "split", "argon", direction="hostile")
             chk("willing_hostile", w.get("willing") is True, f"score={w.get('score')} thr={w.get('threshold')}")
             # #168: FORCE the flag False for the dark check — don't inherit the global runtime state
-            # (Ken's live persuasion_toggle=on made this check flaky; a selftest must be flag-isolated).
+            # (A live persuasion_toggle=on made this check flaky; a selftest must be flag-isolated).
             self.config["persuasion_enabled"] = False
             r = self.persuade({"save_id": sid, "faction_id": "split", "target": "argon",
                                "direction": "hostile", "argument": "They arm your rivals."})
@@ -5138,7 +5138,7 @@ class NeuralRouter:
         dashboard/verification, or None for a phase with no state effect (e.g. war_exhaustion_warning — a signal)."""
         eff: dict[str, Any] = {}
         try:
-            # ANTI-CHEAT (Codex/Ken, 2026-06-26): war-phase DECISIONS fabricate NO DB consequences — no losses, no
+            # ANTI-CHEAT (Codex, 2026-06-26): war-phase DECISIONS fabricate NO DB consequences — no losses, no
             # economy, no intensity. The DB must never "believe" damage happened before real combat. All
             # consequences come ONLY from REAL events: the fleet census (war_losses from actual ship deltas) and
             # the event-grounded conflict ledger (#62). Phases emit real ORDERS / RELATIONS (+ news); the rest are
@@ -5274,7 +5274,7 @@ class NeuralRouter:
         return {"allPassed": passed == len(checks), "passed": passed, "total": len(checks), "checks": checks}
 
     def warphase_actuate_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        """ANTI-CHEAT proof (Codex/Ken): war-phase DECISIONS emit real ORDERS/RELATIONS but fabricate NO DB
+        """ANTI-CHEAT proof (Codex): war-phase DECISIONS emit real ORDERS/RELATIONS but fabricate NO DB
         consequences — no loss, no economy, no intensity written at decision time. Consequences come only from
         real events (census + the #62 event ledger)."""
         s = "__warphase_selftest__"
@@ -5499,7 +5499,7 @@ class NeuralRouter:
 
     @staticmethod
     def _humanize_math(text: str) -> str:
-        """Ken (2026-06-26): player-facing prose must read as IMMERSION, not telemetry — but don't just DELETE the
+        """2026-06-26: player-facing prose must read as IMMERSION, not telemetry — but don't just DELETE the
         sim numbers the LLM lifts from the faction briefing, CONVERT them to English. Conflict intensity % becomes
         a fighting descriptor ('100% intensity' -> 'at a fever pitch'); a relation/war-score value becomes a
         standing ('-1.00' -> 'sworn enemies', '-0.40' -> 'open rivals'). Comma-aware so appositives read right."""
@@ -5913,7 +5913,7 @@ class NeuralRouter:
 
     # SPEC 1j: PLAYER-FACING VOICE — factions reach OUT to the player with a prominent communiqué on a
     # significant, player-relevant decision. Budgeted + cooldown'd so the player isn't spammed (mirrors the
-    # actuation governor). Triggers (Ken, all three): near-player space, grudge/favour toward the player, or a
+    # actuation governor). Triggers (all three): near-player space, grudge/favour toward the player, or a
     # major galaxy shift. The drain queue (self.player_comms) is read by the mod's heartbeat via /v1/player_comms.
     COMMS_ACTIONS = {"declare_war", "form_alliance", "sue_for_peace", "impose_embargo", "escalate_pressure"}
     PLAYER_COMMS_BUDGET = 1            # max comms surfaced per influence tick (prominent => keep rare)
@@ -7173,7 +7173,7 @@ class NeuralRouter:
     }
 
     def persuasion_toggle(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """#168 — runtime flip of `persuasion_enabled` (Ken's live control). When TRUE, an AGREED
+        """#168 — runtime flip of `persuasion_enabled` (live control). When TRUE, an AGREED
         persuasion also QUEUES the in-game relation dispatch (_pending_actions → On_action
         set_faction_relation); when FALSE it's DARK (bridge attitude + audit records only, no game
         mutation). The bounded/validated move is identical either way — the flag only gates ACTUATION."""
@@ -7703,7 +7703,7 @@ class NeuralRouter:
         for src in ("chat:npc", "classify", "summarize", "suggestions", "decider:x"):
             c._llm_gate(src)
         chk("all_sources_debit", c.llm_status()["calls"] == 5, str(c.llm_status()["calls"]))
-        # (B) PLAYER CHAT is NEVER limited — not budget, rate, or cadence (Ken: the single front-facing experience)
+        # (B) PLAYER CHAT is NEVER limited — not budget, rate, or cadence (the single front-facing experience)
         _isolate(budget=1, rate_per_minute=1, rate_per_hour=1, autonomous_min_interval_s=9999)
         chat = [c._llm_gate("chat:npc") for _ in range(6)]
         chk("player_chat_never_budget_or_rate_limited", all(r is None for r in chat), str(chat))
@@ -7864,7 +7864,7 @@ class NeuralRouter:
         return {"ok": ok, "passed": sum(1 for x in checks if x["ok"]), "total": len(checks), "checks": checks}
 
     def memory_worthiness_selftest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        """M1 (#171) — the worthiness gate + distillation. Ken's live finding: questions became verbatim
+        """M1 (#171) — the worthiness gate + distillation. Live finding: questions became verbatim
         'memories' (a question keyword-matching 'war' → core → stored raw). Now: questions/routine/frags
         never promote; survivors are attributed + condensed, not verbatim slabs."""
         import shutil
@@ -8150,7 +8150,7 @@ class NeuralRouter:
         cur_rel = (cur_trust / 100.0) if isinstance(cur_trust, (int, float)) else None
         if cur_rel is not None and ((hostile and cur_rel <= -0.6) or (peace and cur_rel >= 0.6)):
             return None  # already there — no redundant proposal
-        # D3-BRIDGE (#160, Ken 2026-07-05): the raw set_relation(-1.0) proving-slice relic is RETIRED —
+        # D3-BRIDGE (#160, 2026-07-05): the raw set_relation(-1.0) proving-slice relic is RETIRED —
         # it bypassed willingness, decide(), and the banded validator (pre-ADR-001). War-by-conversation
         # now routes through the FULL persuasion engine: envelope → tone-read → willingness (refusals
         # never reach the LLM) → Player2 in-set → validated ±5-banded move. Repeated successful appeals

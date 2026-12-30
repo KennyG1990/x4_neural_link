@@ -1,6 +1,6 @@
 """SPEC 3 — Event priority hierarchy: the validator/executor boundary in SCHEDULER form.
 
-Codex/Ken: 15 seconds is a HEARTBEAT, not a content-generation interval. Today the loop refreshes flat every
+Codex: 15 seconds is a HEARTBEAT, not a content-generation interval. Today the loop refreshes flat every
 tick and turns every faction twitch into news/narration — a polling demo. This layer makes each candidate event
 pass through TIERS + GATES before it fires, and then ROUTES it (actuate / news / narrate / comms / store-
 silently / suppress). This is what stops a well-built narrator from narrating spam.

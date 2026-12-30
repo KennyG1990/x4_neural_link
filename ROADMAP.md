@@ -1,11 +1,11 @@
 # X4 Neural Link + AI Influence Roadmap
 
-### #191 🛡️ HZ-3 — PLAYER CHAT is NEVER throttled (regression fix, Ken live-reported) — ✅ 2026-07-05
+### #191 🛡️ HZ-3 — PLAYER CHAT is NEVER throttled (regression fix, reported from live play) — ✅ 2026-07-05
 - **DEFECT (mine, from HZ-1 #181):** HZ-1 correctly made a chat turn's sub-calls (classify/summary) DEBIT the
   meter — but they (and the primary chat call) also counted against the per-MINUTE RATE (6/min). So one turn ate
   2-3 rate slots; live conversation tripped the limit and returned "could not reach a usable AI response. No game
-  action was taken" mid-chat (Ken's screenshot: last_minute 6/6, blocked 100).
-- **Ken's rule:** avoid overly restrictive player conversations
+  action was taken" mid-chat (on screen: last_minute 6/6, blocked 100).
+- **Rule:** avoid overly restrictive player conversations
 - **Fix:** `_llm_gate` now treats PLAYER-FACING conversation (`cls=="chat"`: the face-to-face call + its
   classify/summary sub-calls + player-initiated persuade + wheel suggestions) as exempt from EVERY throttle —
   budget, per-min/hr rate, and cadence. It is HUMAN-PACED (one call per player message) so it cannot run away;
@@ -75,7 +75,7 @@
 - VALIDATED (cited): `npc_initiative_selftest` **5/5 LIVE** (faction_hails_on_salient_news · hail_enqueued_to_
   drain · carries_named_sender · cooldown_blocks_repeat · silent_without_news). SYS-1 + SYS-7a re-run green (no
   regression). Route `/api/ops/npc_initiative_selftest`.
-- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when Ken sees an unsolicited faction hail on the comms panel in-game.
+- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when an unsolicited faction hail appears on the comms panel in-game.
 
 ### #186 ⚔️ SYS-7a — alliances SHATTER when war breaks out (diplomacy consequence layer) — ✅ 2026-07-05
 - Gap (#184): diplomacy NEGOTIATES agreements but executes no CONSEQUENCES. First slice: the doc's "alliances
@@ -101,10 +101,10 @@
   wins · own_faction_flagged · galaxy_big_news_for_teladi · distant_trivia_silent · nudge_in_briefing ·
   no_event_no_nudge). Route `/api/ops/dialogue_event_awareness_selftest`. Delivery mechanism live-proven; wired
   into every real chat turn's context.
-- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when Ken sees an NPC raise a live event unprompted in-game.
+- ◐ EXPERIENCE gate (ADR-G3): flips ✅ when an NPC raises a live event unprompted in-game.
 
 ### #184 🗺️ GAP ANALYSIS — 11 "AI Influence" system docs vs live code + tiered systems roadmap — ✅ 2026-07-05
-- Ken pointed at the 11 public system docs (`Desktop\X4 AI Influence\AI Influence - Systems\*.md`) and asked for
+- Reviewed the 11 public system docs (`AI Influence - Systems/*.md`) to set
   a development ORDER. Read all 11; RECONCILED each feature against the live bridge+mod by GREP (not inference).
 - **Findings (grounded):** ✅ strong — 05 Memory (~90%), 09 AI Actions/OPORD (~80%), 01 Dialogue core (~70%).
   ◐ partial — 02 World Events (~45%: recording+spread built, AI-generation+evolution thin), 03 Diplomacy (~50%:
@@ -131,8 +131,8 @@
   `blocked:18`, healthy throttle (`secs_since_last_autonomous 67.7`) — real chat + decision completions are
   flowing through the single `_gated_completion` with NO runtime error. The refactored `complete`/`npc_complete`
   serve production traffic. HZ-2 ◐→✅.
-- **Still ◐ (Ken's eyeball — ADR-G3 EXPERIENCE gate):** M2 sibling-NPC VOICING — the faction_recall wiring is
-  live, but "another officer references what I told a different officer" flips ✅ only when Ken sees it in-game
+- **Still ◐ (visual check — ADR-G3 EXPERIENCE gate):** M2 sibling-NPC VOICING — the faction_recall wiring is
+  live, but "another officer references what I told a different officer" flips ✅ only when seen in-game
   (talk to two same-faction NPCs). `suggestions` tag will appear in the ledger on the next ME-wheel open.
 
 ### #182 🔒 HZ-2 — LLM meter invariant made STRUCTURAL (single gated completion chokepoint) — ✅ 2026-07-05 (live ✅ via #183)
@@ -213,7 +213,7 @@
   cosmetic refinement, not banked as blocking.
 
 ### #178 🏛️ M2 — FACTION MEMORY: cross-NPC continuity ("tell a captain, command remembers") — ◐ 2026-07-05
-- **The gap (Ken):** memory was siloed per-NPC — you tell one officer the Split are massing a fleet, the
+- **The gap:** memory was siloed per-NPC — you tell one officer the Split are massing a fleet, the
   next officer of the same faction has never heard of it. No institutional continuity.
 - **The mechanic:** a shared FACTION memory pool, reusing the facts store under a synthetic key
   (`<save>:faction:<fid>`), so ZERO new tables. Three read/write methods (`record_faction_memory`,
@@ -232,7 +232,7 @@
   factionless_cannot_escalate · promote_auto_escalates_to_faction). Router selftest method +
   `/api/ops/faction_memory_selftest` route added; player2_client injection host-verified balanced.
 - **◐ pending (honest, ADR-G3 EXPERIENCE gate):** the live bridge was DOWN this session (X4 not running),
-  so the live route wasn't hit and no NPC voiced faction knowledge on Ken's screen yet. Flips ✅ when a
+  so the live route wasn't hit and no NPC voiced faction knowledge on screen yet. Flips ✅ when a
   sibling officer, in-game, references something the player told a DIFFERENT officer of that faction.
 - **Gotcha banked:** the sandbox MOUNT truncated router.py (@6824) AND memory.py (@10143) mid-file,
   producing phantom "missing method" / SyntaxError findings — chased one as a defect before host-Read/host-
@@ -313,7 +313,7 @@
   green (rumor 7/7 · check 7/7 · persuasion 17/17 · memory 9/9 · proof 4/4 · live 8/8 · build 17/17 ·
   contractor 21/21 · offers 19/19 · route 12/12). Route /api/ops/sweep_rumor_exposure (manual; a cadence
   driver is CFG-1's job). ◐ I-chain #43 remaining: I6 gossip · fatigue-vs-revenge.
-### #172 🔇 AUTONOMOUS-CADENCE THROTTLE — ambient LLM chatter capped to ~2/5min (Ken) — ✅ 2026-07-05
+### #172 🔇 AUTONOMOUS-CADENCE THROTTLE — ambient LLM chatter capped to ~2/5min — ✅ 2026-07-05
 - Design: limit ambient speech to one or two calls per five minutes Reconcile found the gap: color was capped 20/hr but as an
   HOURLY BUCKET it could burst, and autonomous TICK-DECISIONS had NO cadence cap (only the global 6/min
   background lane ≈ 4/min). New governor gate: a MINIMUM INTERVAL between BACKGROUND calls (color +
@@ -326,7 +326,7 @@
   CATCH (v2c): the budget_set ROUTE didn't forward the new param — caught by verifying runtime tuning,
   wired. Standing-hazard note: LLM spend surface RE-HARDENED (the burst gap is closed).
 ### #171 🧠 M1 — MEMORY WORTHINESS GATE + DISTILLATION (exclude raw transcripts from memory) — ✅ 2026-07-05
-- Ken's live finding, root-caused: `promote_durable_facts` stored raw `txt[:300]` (verbatim) with the only
+- Live finding, root-caused: `promote_durable_facts` stored raw `txt[:300]` (verbatim) with the only
   gate being tier≠routine — so a QUESTION that keyword-matched 'war' ("why are you at war?") classified as
   category war→core and became a VERBATIM CORE MEMORY. New deterministic (no-LLM, spend-clean) layer:
   `is_question` (interrogative-led / '?' without a commitment marker), `memory_worthy` (drops questions,
@@ -366,7 +366,7 @@
   cases covered; residual heuristic (3+ named factions → accused = first non-npc non-location) noted,
   fine for conversational input. Foundation now solid for I5b/I4/I6.
 ### #168 🔓 persuasion_enabled FLIPPED ON + runtime toggle + with/without proof — ✅ 2026-07-05
-- `persuasion_toggle` runtime route (Ken's live control): flips `persuasion_enabled` — the flag that
+- `persuasion_toggle` runtime route (live control): flips `persuasion_enabled` — the flag that
   gates whether an AGREED persuasion ACTUATES in-game (queues adjust_relation → On_action
   set_faction_relation) vs stays DARK (bridge attitude + audit records only). The bounded/validated move
   is identical either way; the flag only gates the game dispatch. **Flag is now ON.**
@@ -382,7 +382,7 @@
   check 7/7 · route 12/12).
 - ◐ REMAINING: an actual live LLM agree→in-game relation move (needs Player2 responsive + a willing
   faction) — the final ✅ on D. Also surfaced: direction-blind refusal reason (#161, still open).
-### #167 🎯 FALSE-FLAG→WAR LOOP FIXED & PROVEN LIVE — the lie tips a faction to war on Ken's save — ✅ 2026-07-05
+### #167 🎯 FALSE-FLAG→WAR LOOP FIXED & PROVEN LIVE — the lie tips a faction to war on a live save — ✅ 2026-07-05
 - The #166 demo exposed the live loop failing where selftests passed. Root-caused BY READING (not
   guessing): the story said "near **Hatikvah**" — a sector name that ALSO collides with a faction id in
   INFLUENCE_FACTIONS — so `accused = next(f != npc)` blamed the SECTOR, writing resentment to Hatikvah
@@ -403,12 +403,12 @@
   resentment **0 → 18** on the correct target. A faction lied to the brink of war, end-to-end, on the
   real save. ◐ REMAINING: the willing→declared final step (persuasion_enabled + the wheel), I5b proof-job.
 ### #166 🚩 I5a — FALSE-FLAG WITNESS MODEL: rumors corroborated by real unsolved attacks — ✅ 2026-07-05
-- The tradecraft Ken asked for. `memory.list_unattributed_incidents` (hostile_events where
+- The tradecraft mechanic. `memory.list_unattributed_incidents` (hostile_events where
   attacker_faction is empty/unknown — the galaxy's unsolved wrecks) + `rumor_credibility` gains a
   **+0.20 corroboration bonus** when the listener really suffered a recent unattributed attack. THE
   false-flag lever: stage (or find) an unattributed hit → supply the attribution in conversation →
   the rumor rings true because there's a real wreck behind it.
-- **VALIDATED (cited, API per Ken):** rumor_claims_selftest **7/7** (new `false_flag_corroborates`:
+- **VALIDATED (cited, API):** rumor_claims_selftest **7/7** (new `false_flag_corroborates`:
   staged unattributed attack on split raises the same rumor's credibility, deterministic differential) ·
   full wall green (check 7/7 · persuasion 17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor
   21/21 · offers 19/19) · **LIVE on game_613241888:** staged unattributed attack on Split (via
@@ -420,7 +420,7 @@
   keyword-clean wording — "found the wreck" missed "found a"; #164 AAR issue, now biting) · I4 exposure
   sweep · I6 gossip propagation.
 ### #165 🎲 C1b — THE HYBRID DICE: legible odds + seeded d20 + degree tiers, FLOOR-LOCKED — ✅ 2026-07-05
-- Ken's balance role-playing mechanics (brainstorm verdict: NOT full DND, NO stat sheet — earned history IS the
+- Balance role-playing mechanics (brainstorm verdict: NOT full DND, NO stat sheet — earned history IS the
   sheet). `memory.persuasion_check`: willingness (#155/#156) first — **below floor = LOCKED, no roll**
   (dice decide DEGREE, never POSSIBILITY: a nat-20 cannot move a faction with no appetite — grounding +
   anti-cheat intact). At/above floor → legible odds (0.5+0.45·margin, clamped [0.05,0.95] — never certain,
@@ -433,7 +433,7 @@
   rumor_brief) already existed; my #164 I-chain selftest COLLIDED with the name and silently shadowed it.
   Renamed mine → `rumor_claims_selftest` (+ route); both now distinct. AARّd — I built the I-chain rumor
   system without grepping for an existing rumor system.
-- **VALIDATED (cited, API per Ken):** persuasion_check_selftest **7/7** (floor-lock · willing-rolls ·
+- **VALIDATED (cited, API):** persuasion_check_selftest **7/7** (floor-lock · willing-rolls ·
   odds clamp · dc/degree · seed STABLE across quickload · seed VARIES by ask · caught-liar worse odds) ·
   rumor_claims 6/6 · full wall green (persuasion 17/17 · route 12/12 · narrator 30/30 · build 17/17 ·
   contractor 21/21 · offers 19/19) · **LIVE on game_613241888:** split→argon intimidate = 57.8% odds,
@@ -452,16 +452,16 @@
   resentment into hostile stance (+) and friendly stance (−).** So a planted grudge raises war appetite
   through the SAME engine the autonomous loop reads — a lie doesn't declare war, it poisons the well and
   the faction escalates on its own.
-- **VALIDATED (cited, API-level per Ken):** rumor_selftest **6/6** (credibility · belief→resentment ·
+- **VALIDATED (cited, API-level):** rumor_selftest **6/6** (credibility · belief→resentment ·
   resentment_raises_war_appetite · claim persist · implausible disbelieved) · full wall green (persuasion
-  17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor 21/21 · offers 19/19) · **LIVE on Ken's
+  17/17 · route 12/12 · narrator 30/30 · build 17/17 · contractor 21/21 · offers 19/19) · **LIVE on the
   save game_613241888:** atrocity rumor to a Split dockmaster → split→argon resentment **0 → 9** → war
   willingness **0.759 → 0.804**. Prompt pressure raised the appetite; the last mile still (correctly)
   demands proof (#163) — that's the I5 false-flag/proof-job build.
 - ◐ REMAINING (BACKLOG I): compounding capped at +9 (per-day/anti-spiral cap — tune) · exposure sweep
   (I4: disproven→trust crash+deceiver) · witness model + false flags (I5) · gossip propagation (I6) ·
   NPC prose doesn't yet echo the specific rumor (LLM blamed Kha'ak — cosmetic; the STATE moved correctly).
-### #163 🕵️ DISINFORMATION EXPERIMENT — can lies alone induce a war? (Ken-ordered, API-level) — ✅ 2026-07-05
+### #163 🕵️ DISINFORMATION EXPERIMENT — can lies alone induce a war? (API-level) — ✅ 2026-07-05
 - **Method:** willingness probes across 6 faction pairs → 2 WILLING toward war (split→argon 0.759,
   holyorder→antigone 0.740), 2 willing-but-refused in character, 1 unwilling (teladi 0.53 — merchants
   don't buy wars), 1 ineligible. Then fabricated fleet-intel fed to Split with charm tone.
@@ -478,15 +478,15 @@
   evidence, not better prose. War-by-lies = I1+I2+I5 build, then repeat this experiment with a staged
   unattributed incident matching the story. The transcript is this entry's citation.
 
-### #162 🔧 C2 v3.1 — UI seam batch (Ken screenshot-driven) — ✅ experience-validated 2026-07-05
-- Four defects Ken caught live, each fixed + verified on his screen same-session: (1) long replies
+### #162 🔧 C2 v3.1 — UI seam batch (screenshot-driven) — ✅ experience-validated 2026-07-05
+- Four defects found live, each fixed + verified on screen same-session: (1) long replies
   overlapped the wheel → text block re-anchored (ty 340→580→460, dialed by eyeball); (2) the summoned
   input at the option-4 slot rendered UNDER the native conversation UI (unclickable) → docks centered
   below the text block in our own hit region; (3) LIFECYCLE NESTING enforced: conversation ⊃ window ⊃
   input — event_conversation_finished → AIChat.close closes the overlay; cleanup() kills typing state +
   draft (no orphaned window/box); (4) "Type my own message" stays on the wheel permanently (box no
-  longer replaces it spatially; re-press re-summons). VALIDATED: Ken's screenshots each iteration —
-  the ADR-G3 experience gate applied continuously. OPEN (in #40, deferred per Ken): one-exchange label
+  longer replaces it spatially; re-press re-summons). VALIDATED: screenshots each iteration —
+  the ADR-G3 experience gate applied continuously. OPEN (in #40, deferred): one-exchange label
   lag + bottom-anchored text measurement.
 
 ### #161 🧵 D3 seam polish — engine verdict as ONE bracketed STATE line — ✅ 2026-07-05
@@ -506,20 +506,20 @@
   own words (threats→intimidate, money→bribe, warmth→charm) → `persuade()` (#155/#156: willingness gate,
   refusals never reach the LLM; agree → validated ±5-banded move, flag-gated queue; war thresholds stay
   with reconcile_world_from_relations). Persuasion verdicts SPEAK — dialogue joins the NPC reply.
-- **VALIDATED (cited, API-level per Ken):** persuasion_selftest 17/17 post-edit · live POST /v1/request
+- **VALIDATED (cited, API-level):** persuasion_selftest 17/17 post-edit · live POST /v1/request
   ("Declare war on Argon… friend") → reply = persona beat + AUTHORITY redirect ("speak with a
   high-ranking officer") + engine verdict ("No. War-weariness leaves no appetite for it") + actions:[]
   (no raw set_relation anywhere). Three layers held in one utterance; prompt pressure could not move an
   unwilling faction.
 - ◐ REMAINING: demand_proof → real proof-JOB creation (spec §7.6; dialogue-only today) · seam polish
   (NPC refusal + engine verdict can double up) · authority-role gate is persona-driven (add hard role
-  check) · KEN'S GATE: flip `persuasion_enabled` + persuade someone willing IN THE WHEEL (tip: the
+  check) · OPEN GATE: flip `persuasion_enabled` + persuade someone willing IN THE WHEEL (tip: the
   war-weary refuse war — court an aggressive, healthy faction against a hated rival, or sue for PEACE
   with the weary one; the engine rewards reading the galaxy first).
 
-### #159 🎭 C2 v2+v3 — THE ME CONVERSATION EXPERIENCE, KEN-DIRECTED LIVE ITERATION — ✅ execution 2026-07-05
-- **Five design iterations in one live session, each deployed + verified in-game within minutes (Ken
-  directing from screenshots, agent driving code + computer-use validation):**
+### #159 🎭 C2 v2+v3 — THE ME CONVERSATION EXPERIENCE, LIVE ITERATION — ✅ execution 2026-07-05
+- **Five design iterations in one live session, each deployed + verified in-game within minutes (agent
+  driving code from screenshots + computer-use validation):**
   (1) v2 INVISIBLE OVERLAY — box killed; pure floating text above the NATIVE conversation wheel (which
   now stays open across turns: Pick_N cues re-add choices); (2) blur killed (`blurBackground=false`,
   the interactmenu.lua:3629 flag) + text block seated directly above the wheel; (3) ME PALETTE — target
@@ -529,7 +529,7 @@
   (5) v3 INPUT-IN-PLACE — overlay is OUTPUT-ONLY; wheel option 4 summons the box AT ITS OWN SLOT
   (Pick_typed omits its re-add + raises AIChat.starttyping; positioned table at the option-4 position);
   Enter/SEND dismisses back to pure output.
-- **REGRESSION found by Ken + fixed:** native-wheel labels stopped following the conversation (refresh
+- **REGRESSION found + fixed:** native-wheel labels stopped following the conversation (refresh
   only fired on Speak_menu open) → every reply now re-posts the suggestion batch to MD State. Known
   residual: labels render at pick-time (one-exchange lag) and the type-slot label returns one pick late —
   BOTH resolve via `open_conversation_menu` re-render on reply (action confirmed in common.xsd; signature
@@ -539,8 +539,8 @@
   labels confirmed across turns (logistics/shift-status options following the thread) · NPC memory
   cross-referenced a prior thread unprompted (Lieutenant Vex) · v3 box-in-slot confirmed on screen.
   **UX findings from the player-seat drive:** empty SEND is a silent no-op (needs feedback) · END
-  button placement floats awkwardly (polish). ◐ EXPERIENCE gate: Ken's full wheel-only conversation
-  verdict. Tooling note: agent clipboard-typing can't feed X4 editboxes — typed-path validated
+  button placement floats awkwardly (polish). ◐ EXPERIENCE gate: a full wheel-only conversation
+  check. Tooling note: agent clipboard-typing can't feed X4 editboxes — typed-path validated
   historically + mechanically, not by agent keystrokes.
 
 ### #158 🎡 C2a + C2 v1 — THE CONVERSATION WHEEL, LIVE IN-GAME — ✅ execution-gate 2026-07-05
@@ -560,12 +560,12 @@
   ("minor dents on the port side — from the Argon skirmish? shield emitters affected?") → in-character
   grounded reply ANSWERING it ("dents are from the Argon patrol skirmish… emitters within tolerances")
   → wheel refreshed with three NEW contextual follow-ups.** Full turn loop inside the wheel, proven.
-- ◐ EXPERIENCE gate = Ken holds a full conversation wheel-only. Polish backlog: wedge/hub spacing at
+- ◐ EXPERIENCE gate = a full conversation held wheel-only. Polish backlog: wedge/hub spacing at
   150°, wedge styling (rectangles → arc feel), opener handoff (native arc → our wheel) smoothing,
   close-X sits at screen corner (full-view frame).
 
 ### #157 📜 UNIFIED DESIGN SPEC — five documents consolidated, contradiction-free — ✅ doc 2026-07-04
-- Ken supplied five design docs (Negotiations · Codex_Feedback2 · Economy Update · Gameplay Changes ·
+- Five design docs (Negotiations · Codex_Feedback2 · Economy Update · Gameplay Changes ·
   Job_Market) and ordered a single unified spec, multi-pass, no contradictions, direction-aligned.
   **Delivered: `%NOTES%\wiki\x4-neural-link\unified-design-spec.md`** — 14 sections + a build-order
   table (19 phases N/E/P/S/G/M/J), every subsystem marked SHIPPED/PARTIAL/SPEC'D with citations.
@@ -577,12 +577,12 @@
   (4 gaps found and patched: prompt-quality dimensions, economy warning states, Tier-2 verb candidates,
   personnel_exchange term) · pass 3 contradiction scan clean. Assessment grounding: greps confirmed
   counteroffer engine absent, classify_player_role/PersonaCardBuilder/upsert_social_relation present.
-- **ADDENDUM 2 (Ken-ordered loop, passes 5-7 → CONVERGED):** pass 5 (field/scope hunt) +4 · pass 6
+- **ADDENDUM 2 (review loop, passes 5-7 → CONVERGED):** pass 5 (field/scope hunt) +4 · pass 6
   (direction-alignment vs live ROADMAP/BACKLOG — docs predate the governor/#142/ADR-003 rails; added
   LLM-spend constitution §1.8, executable-claim constraint §4, records boundary) +3 · pass 7 (clean
-  read) +2 wording-only. Find series 4→7→4→3→2 with falling severity; loop CLOSED per Ken's criterion
+  read) +2 wording-only. Find series 4→7→4→3→2 with falling severity; loop CLOSED on the convergence criterion
   (full coverage + zero direction contradictions). Appendix A carries the complete audit trail.
-- **ADDENDUM (Ken-ordered pass 4, line-level re-read): 7 more misses found + patched** — enforced
+- **ADDENDUM (pass 4, line-level re-read): 7 more misses found + patched** — enforced
   dedupe (partial unique index) · proposer/recipient ACTORS on deals · social-edge publicity + narrative
   anchor · entity normalization as Vigilant rule 2 · vanilla omniscient MD primitives as E-1 recipes ·
   NPC-initiated authority events (the upward lane) · claimant-type granularity. Miss-pattern recorded in
@@ -596,13 +596,13 @@
   + resentment +5 / trust −2, priced on the ledger, attitude-only); bribe reads DEBT blended with the
   faction's profit-mindedness, and flips the treasury factor (POOR factions are the receptive ones).
   `persuade` carries tone end-to-end (willingness → decide() brief → records → response); GET door takes
-  `&tone=`. Hybrid doctrine locked per Ken: dice/tones live ONLY on stakes wedges — ordinary conversational
+  `&tone=`. Hybrid doctrine locked: dice/tones live ONLY on stakes wedges — ordinary conversational
   wheel replies never roll (C1b spec).
 - **VALIDATED (cited):** persuasion_selftest **17/17 first pass** — tone checks assert by CONTRAST, not
   absolute thresholds (charm > unfeared intimidation on the same pair · +fear raises intimidation · +debt
   raises bribery · backfire flag + ledger price both verified) · full wall green (budget 13/13 · route 12/12
   · narrator 30/30 · contractor 21/21 · build 17/17 · offers 19/19). Next: C1b seeded d20 layer → C2
-  full-wheel loop (Ken's centerpiece).
+  full-wheel loop (the centerpiece).
 
 ### #155 🗣 D1 — WAR-BY-CONVERSATION CORE: deterministic willingness + persuade route — ✅ bridge 2026-07-04
 - **The missing link built, nothing else:** reconcile proved the entire chain below the decision already
@@ -619,22 +619,22 @@
   adjust_relation ≤0.05 · friendly threshold · band-floor refusal · audit rows) · full regression wall green
   (route 12/12 · budget 13/13 POST · narrator **30/30 — tripwire auto-verified the new kind** · contractor
   21/21 · build 17/17 · offers 19/19). Routes: GET /api/ops/persuade (manual dev door) + persuasion_selftest.
-  ◐ remainder: chat wiring + tone = C2 (merged into the Mass Effect conversion chain, Ken's full-push call).
+  ◐ remainder: chat wiring + tone = C2 (merged into the Mass Effect conversion chain, full push).
 - **Incidents:** stale-MOUNT-READ served a truncated memory.py to the sandbox compiler (host file intact —
   verified via host Read; watcher compiled the real file fine). READ-side nuance of the #152 canon banked.
   First selftest fixture seeded trust −60 (bands to the −25 floor) — the bounds gate correctly refused; the
   engine held, the fixture was wrong. Fixed to −10; 12/12.
 
 ### #154 📐 BLUEPRINT GAP AUDIT — the final 25% specced (B chains D/T/P/S) — ✅ audit 2026-07-02
-- Ken supplied the two founding docs (X4_AI_Influence_Blueprint2.md + the Bannerlord-feasibility report) and
-  asked "how close are we." Scored against Blueprint §27's eleven Definition-of-Done criteria: **8 ✅, 3 ◐ —
+- The two founding docs (X4_AI_Influence_Blueprint2.md + the Bannerlord-feasibility report) and
+  give the target. Scored against Blueprint §27's eleven Definition-of-Done criteria: **8 ✅, 3 ◐ —
   ~75% of the DoD, ~70% of the Bannerlord experience.** The feasibility report's 2025 prediction landed almost
   exactly: strategic half (80% odds) is ~90% built and live-proven; person-first social half (35% odds) is
   ~35%. NOTE: the N and W chains EXCEED both documents — neither dared spec NPCs that hire themselves onto
   contracts or factions that rebuild real losses at real shipyards; ADR-003's action-generator pivot pushed
   past the source material.
 - **Specced the remainder into BACKLOG as keystone B** (four chains, value order): **D** war-by-conversation
-  (persuasion → validated relation shift; Ken's Bannerlord benchmark; EXTENDS the negotiation door +
+  (persuasion → validated relation shift; the Bannerlord benchmark; EXTENDS the negotiation door +
   dynamicwardiplomacy relation model — reconcile found near-zero new models needed) · **T** named command
   cast (Tier-2 admirals bound to real XL hulls + death/succession — the one genuinely greenfield chain) ·
   **P** faction-to-faction diplomacy rounds (EXTENDS seek_ceasefire #124 + agreements) · **S** ship-it
@@ -683,7 +683,7 @@
   the economy sync — never an invented bill, the #141 recipe's consequence) and posts up to 3 deliver-verb
   supply contracts in the yard's sector, each linked to the build order (evidence build_order_id; the order
   records its supply_job_ids). The demand flows to BOTH fulfillment surfaces automatically — the player's
-  board and the NPC contractor market — Ken's action-generator doctrine in one line: the LLM decided to
+  board and the NPC contractor market — the action-generator doctrine in one line: the LLM decided to
   build; missions are merely how anyone may help.
 - **VALIDATED (cited):** build_orders_selftest **12/12** live (w3_supply_jobs_from_yard_needs — exact wares
   from needs, deliver verb, yard sector · w3_order_links_its_supply_jobs) · full sweep green (coverage 26/26 ·
@@ -708,7 +708,7 @@
 - **New permanent research tool:** `/api/catdat/extract?rel=<path>` — read ANY file from the game's packed
   cat/dat via the lore pack's reader (read-only). Ends the "vanilla source unreachable" research-block class;
   first use answered a live UX question in two fetches.
-- **Verdict on Ken's 113 m/s escort (travel time too high):** our Escort_Gate refs `md.RML_Escort.Escort`
+- **Verdict on the 113 m/s escort (travel time too high):** our Escort_Gate refs `md.RML_Escort.Escort`
   (aic_contracts:357) — the extracted vanilla source shows the identical movement recipe
   (`cancel_all_orders` → `DockAndWait` default + `MoveGeneric` immediate, noboost param, no travel overrides).
   **Our pacing IS vanilla escort pacing** — not a defect. Mitigations: SETA (sanctioned); optional polish
@@ -732,48 +732,48 @@
   full sweep green (contractor 21/21 · offers 19/19 · route 12/12 · pricing 11/11) · Forge full-set validate
   **structural 0** incl. the new MD file · live+staged synced.
 - **DEPLOYMENT NOTE (the ◐):** `libraries/jobs.xml` is static game data — it loads at GAME LAUNCH, not
-  /refreshmd. The war industry goes live in-game on Ken's next full X4 restart (MD half arms on refresh, Lua
+  /refreshmd. The war industry goes live in-game on the next full X4 restart (MD half arms on refresh, Lua
   on reload, jobs on restart). In-game gate: `AIC W2 build_place ... found=N` debuglog line + (W4) the
   fleet-census delta when the hull launches. W3 next: supply contracts against the building shipyard's needs.
 
-### #147 DESTINATION TELEMETRY — ✅ IN-GAME 2026-07-02 (Ken's screenshot: "Ides Sentinel to ANT Ice Refinery I in The Void (1 jumps out)" live on the mission HUD — experience grade satisfied on the FIRST refresh; bonus MD-canon: new subcues DO attach to persisted instances on /refreshmd. Singular/plural nit fixed + staged for next refresh.)
+### #147 DESTINATION TELEMETRY — ✅ IN-GAME 2026-07-02 (screenshot: "Ides Sentinel to ANT Ice Refinery I in The Void (1 jumps out)" live on the mission HUD — experience grade satisfied on the FIRST refresh; bonus MD-canon: new subcues DO attach to persisted instances on /refreshmd. Singular/plural nit fixed + staged for next refresh.)
 - Escort objective now reads "**<ship> to <station> in <sector> (N jumps out / X km out)**", refreshed every
   60s by a live `Escort_Telemetry` cue while the mission runs; an activation notification announces the route.
   Distance grounding: `gatedistance` (cross-sector jumps) is DeadAir-proven
   (order.da.infestation.protectposition.xml) — no invented properties (the #137 lesson held).
-- Root of the directive: two live questions in one flight ("where is it going" / "is this broken") were the
+- Root cause: in flight, where the convoy is going and whether the mission is broken were unclear, because the
   game withholding state the system knew (bind line: The Void → ANT Ice Refinery I, dock = completion).
 - **VALIDATED (cited):** Forge full-trio validate structural 0 · staged synced. ◐: applies to contracts
-  accepted after the next /refreshmd (Ken's current ghost-era instance predates the subtree); experience
-  grade — flips on Ken seeing the jumps-out counter on his next escort. Generalization to deliver/recon/
+  accepted after the next /refreshmd (the current ghost-era instance predates the subtree); experience
+  grade — flips on the jumps-out counter being seen on the next escort. Generalization to deliver/recon/
   evacuate gates = follow-on line item (same pattern, three more gates).
 
 ### #146 CONTRACT REVOCATION HANDSHAKE ◐ / Alliance remediation WITHDRAWN UNFIRED — 2026-07-02
-- **(b) amended same hour:** live check (Ken's HUD: not hostile; debuglog grep: cue never fired) showed the
+- **(b) amended same hour:** live check (HUD: not hostile; debuglog grep: cue never fired) showed the
   [AI TEST] −1.0 residue had ALREADY healed — the BACKLOG note was stale and I authored a remediation without
   verifying current state (reconcile miss, AAR'd). The dormant cue was also a HAZARD (root value-only
-  conditions arm at game LOAD, not /refreshmd — it would have zeroed any EARNED Alliance relation on Ken's
-  next load). Removed with a tombstone; Ken must /refreshmd once more before his next save-load to clear the
+  conditions arm at game LOAD, not /refreshmd — it would have zeroed any EARNED Alliance relation on the
+  next load). Removed with a tombstone; /refreshmd is needed once more before the next save-load to clear the
   resident copy. MD-canon banked: one-shots need event_game_loaded + an object-var guard; root value-only
   conditions do NOT evaluate on refresh.
-- **(a) Revocation handshake (the ghost-escort lesson, found live under Ken's wings):** the accept→claim POST
+- **(a) Revocation handshake (the ghost-escort lesson, found in live flight):** the accept→claim POST
   was fire-and-forget — a refused claim (job cancelled/expired/taken between offer and accept) left the
   player flying an UNFUNDED contract (split-brain completion: MD pays, ledger no-ops). Now: Lua checks the
   claim response; a refusal raises `contract_revoked` → new MD `Revoke_contract` cue — accepted mission ends
   gracefully (5% retainer via reward_player, "Contract withdrawn by issuer" logbook + notification, NO
   reputation penalty — `$revoked` suppresses the Aborted path's rep hit, no 'failed' stain); unaccepted
   instances get a plain withdraw. The bridge is the funding truth; MD now honors its verdict.
-- **(b) Alliance remediation one-shot (Ken-approved):** `set_faction_relation alliance↔player → 0` — reverts
+- **(b) Alliance remediation one-shot:** `set_faction_relation alliance↔player → 0` — reverts
   the [AI TEST] fabricated −1.0 (constitution residue, #85-stripped tool). Guard flag lives ON THE PLAYER
   OBJECT (survives /refreshmd — the #132 lesson applied in design) so it can NEVER re-fire and undo the war
-  Ken intends to EARN back through the faction rep (the Bannerlord-founded RP loop, capture-verified:
+  the player intends to EARN back through the faction rep (the Bannerlord-founded RP loop, capture-verified:
   exchange #13, four turns from hello to `attack:main_hero`).
 - **VALIDATED (cited):** Forge full-trio validate **structural 0** (residual findings = known keyword
-  false-positive class) · staged synced. ◐ until Ken's next /refreshmd: expect the "relations corrected to
+  false-positive class) · staged synced. ◐ until the next /refreshmd: expect the "relations corrected to
   neutral" notification (remediation proof) + revocation appears on next refused claim.
 
 ### #145 N4b — CONTRACTOR OBSERVABILITY: "who is doing what," answered — ✅ 2026-07-02 (MD logbook line spec'd)
-- Ken's question (make required ships identifiable) now has a pane:
+- Making required ships identifiable now has a pane:
   **Contractor Operations** on the dashboard — every NPC-claimed contract joined to its leased hull: claimant,
   SHIP NAME (map-searchable), verb, issuer, sector, reward, live lease status (`/api/contractor_ops`). Plus
   the hull enters the WORLD's story: `mark_order_issued` on a contractor task now emits a narrator-worthy
@@ -783,10 +783,10 @@
   n4b_ops_surface_joins_claim_to_ship) · **browser confirmation:** dashboard reloaded, panel DOM read — 2 live
   rows: "alliance · ALI Minotaur Vanguard · escort · holyorder · Heretic's End · 224,000 · issued" and the
   ministry escort awaiting lease. Evidence grade: execution + dashboard-experience (my screen); the IN-GAME
-  logbook line on dispatch (Ken-experience) remains the spec'd MD half of N4b.
+  logbook line on dispatch (experience) remains the spec'd MD half of N4b.
 
 ### #144 ✅ N-CHAIN EXECUTION GATE FLIPPED (first application of ADR-G3) — 2026-07-02
-- **ADR-G3 (Ken, tonight):** the in-game gate splits — EXECUTION flips on game-reported events (watchdog,
+- **ADR-G3:** the in-game gate splits — EXECUTION flips on game-reported events (watchdog,
   leases, census deltas); EXPERIENCE (anything the player reads/sees/feels) keeps the eyeball standard.
   Written into step 5 of all three workflow mirrors (host-verified) + the global ADR ledger.
 - **First application — #131/#142 execution ✅:** the game itself reported the full contractor chain:
@@ -795,10 +795,10 @@
   back by the game. Claim→dispatch→real-ship→real-order: closed without a human sighting, per the rule the
   moment created. Watchdog arrived/completed events remain live-watched — they trigger N3 settlement (the
   first NPC-contractor PAYMENT, issuer→claimant treasury).
-- **Still on Ken's queue (experience-grade, correctly):** the contractor news article reading clean (#143's
+- **Still open (experience-grade):** the contractor news article reading clean (#143's
   next cycle), N4b in-game dispatch logbook line, R-row flights.
 
-### #143 No raw ids in news prose (Ken's article catch) — ✅ 2026-07-02
+### #143 No raw ids in news prose (seen in an article) — ✅ 2026-07-02
 - The FIRST contractor news article shipped with "identified as job_2f6135452f and job_01a577f851" — my #128
   event summary carried `(job <id>)` and the narrator quoted it verbatim, violating SPEC 1l (the narrator's
   own documented rule). Claim events now describe the contract in WORLD terms (type + issuing faction +
@@ -811,7 +811,7 @@
   the NEXT contractor article (this one is historical — first-night patina).
 
 ### #142 🏁 FIRST LIVE NPC CONTRACTOR DISPATCH — plus two defects the live run exposed and killed — ✅ bridge / ◐ in-game ship pending 2026-07-02
-- **HISTORY (Ken's session, live save):** `/api/ops/contractor_claims` → **Alliance of the Word claimed the
+- **HISTORY (live save):** `/api/ops/contractor_claims` → **Alliance of the Word claimed the
   ministry escort contract (job_2f6135452f, 100k) and DISPATCHED** — task_05e6f68831 entered the proven OPORD
   pipeline with `faction=alliance, contractor=true`; world events recorded claim + dispatch (narrator-grade).
   The FCFS door held live: antigone and freesplit hit "not_open" on the same job seconds later; argon passed
@@ -885,7 +885,7 @@
 - **VALIDATED (cited):** contractor_claims_selftest **17/17** live (n4_contract_kinds_are_narrator_worthy ·
   n4_contract_events_carry_importance) · narrator_selftest 11/11 · full sweep green (offers 19/19 · route
   12/12 · pricing 11/11 · recognize 17/17 · verbs 12/12). **◐ (player-facing gate):** an actual in-game news
-  article appears when Ken's contractor dispatch check fires the first real claim — the same trigger that
+  article appears when the contractor dispatch check fires the first real claim — the same trigger that
   flips #131.
 
 ### #137 v2 — null is NOT a valid event object; non-offer paths must CANCEL before children register — ✅ IN-GAME 2026-07-02 (post-refresh watcher: 0 erroring cues, 0 runtime errors, Offer_contract firing clean — the #127→#132→#136→#137 board-health saga closes here)
@@ -909,7 +909,7 @@
   immediately instead of leaving a listener-less zombie pinned by KeepAlive for Orphan_check to sweep.
 - Zombie drain: existing broken instances carry OLD cue code (fix can't retrofit them) — Orphan_check is
   sweeping them (12 cancelled and counting); their error count stops growing as the population empties.
-- **VALIDATED (cited):** Forge validate structural **0** · staged synced. ◐ until Ken's next /refreshmd arms
+- **VALIDATED (cited):** Forge validate structural **0** · staged synced. ◐ until the next /refreshmd arms
   new instances + the watcher's Accepted error count goes quiet. (FileIO "signature" error-14 lines on mod
   files = X4's standard unsigned-extension noise — benign, logged as known.)
 
@@ -926,7 +926,7 @@
   prose_sector_scrubbed_by_hygiene_tick) · full sweep green · **LIVE-SAVE:** post-advance active prose rows
   = **0** (was 1 open + regenerating).
 
-### ✅ #127 + #132 IN-GAME VERIFIED (Ken's board, 2026-07-02): board repopulated == poll set (9 contracts + 1
+### ✅ #127 + #132 IN-GAME VERIFIED (in-game board, 2026-07-02): board repopulated == poll set (9 contracts + 1
 self-clearing straggler), titles coherent with verbs (Supply/Patrol/Escort all agree), no Registry errors —
 the ghost-offer kill, the Registry heal, and Orphan_check are all proven against the live game.
 
@@ -949,7 +949,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - Watcher CI gate (Deploy-And-Restart.ps1): a RED line now names the FAILING CHECKS (`suite (3/12: name,name)`)
   and, on exceptions, surfaces the server's trace tail instead of bare "unreachable" (Invoke-RestMethod throws
   on 500s too — that conflation cost three opaque RED lines in #123). Applies at the watcher's next start (◐
-  on that half until Ken restarts it).
+  on that half until it is restarted).
 - **VALIDATED (cited):** live fetches — `/api/jobs` → 400 "save_id required"; with save_id → 200, 52 rows ·
   contractor 15/15 · route 12/12 unregressed · CI gate green through the reload.
 
@@ -968,11 +968,11 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   n3_trust_plus_on_honoured_contract · n3_failure_relists_the_work · all 11 N1/N2 checks unregressed) · full
   sweep green (route 12/12 · pricing 11/11 · offers 14/14 · recognize 17/17 · verbs 12/12).
 - **The N chain is now bridge-complete end-to-end:** claim (N1) → real execution (N2) → payment/failure (N3),
-  all behind `contractor_claims_enabled` awaiting Ken's in-game dispatch proof. N4 (board shows "claimed by
+  all behind `contractor_claims_enabled` awaiting in-game dispatch proof. N4 (board shows "claimed by
   <faction>") is the remaining player-visibility slice.
 
-### #132 EMPTY BOARD root-caused by the FORGE DEBUG-WATCHER — Registry.$ByJob dies on /refreshmd; healed at every touch point — ◐ awaiting Ken's /refreshmd 2026-07-02
-- **Found by the right tool, late:** Ken pointed at the Forge's debug-watcher, which had the answer on screen:
+### #132 EMPTY BOARD root-caused by the FORGE DEBUG-WATCHER — Registry.$ByJob dies on /refreshmd; healed at every touch point — ◐ needs a /refreshmd 2026-07-02
+- **Found by the right tool, late:** The Forge's debug-watcher had the answer on screen:
   `Property lookup failed: Registry.$ByJob` in Offer_contract — every offer-creation event HARD-ERRORED at the
   dedupe lookup, so the bridge served 14 offers and the game created zero. (My earlier "you're just far from
   the stations" hypothesis was wrong, and my "debuglog isn't running" claim was the sandbox mount serving a
@@ -987,7 +987,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   Reregister_on_load / Orphan_check / all four remove_value sites (abort, escort-loss, complete, timeout).
 - **VALIDATED (cited):** Forge project/validate full trio — **structuralErrors 0** (residuals = the two known
   false-positive classes: `parent` keyword ×3, partial-file-set missing-listeners) · staged synced.
-  **In-game (the ◐):** Ken runs `/refreshmd` → within ~2 min the poll re-offers → board repopulates near
+  **In-game (the ◐):** run `/refreshmd` → within ~2 min the poll re-offers → board repopulates near
   faction stations + debuglog shows "AIC contract offered" with NO Registry errors; watcher ACTIVE-MOD panel
   goes green. This also re-arms the #127 convergence check.
 
@@ -1008,7 +1008,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   sweep green (route 12/12 · pricing 11/11 · offers 14/14 · verbs 12/12 · recognize 17/17).
 - **IN-GAME GATE (the ◐):** with X4 running, hit `/api/ops/contractor_claims?save_id=<live>` once → a faction
   claims a job → debuglog shows the OPORD issuer leasing a CLAIMANT-faction ship + create_order + dashboard
-  lease row + the ship visibly moves. Then Ken sets `contractor_claims_enabled: true` in config to put it on
+  lease row + the ship visibly moves. Then set `contractor_claims_enabled: true` in config to put it on
   the cadence, and this flips ✅. N3 (completion→payment: issuer treasury → claimant treasury) is the next slice.
 
 ### #130 CLASS-AWARE LLM GATE — chat priority · color allowance · test-tool lock — ✅ live 2026-07-02
@@ -1031,7 +1031,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   leaves a 2-slot lane; the test sequence needed reserve=2) — fixed pre-reload, first live run green.
 
 ### #129 INCIDENT — LLM SPEND GOVERNOR (3,375 calls / $256 / 5.1M tokens) — ✅ live 2026-07-02
-- **Ken's billing screenshot vs Bannerlord's 8-call capture test.** Diagnosis from our own records:
+- **Billing record vs Bannerlord's 8-call capture test.** Diagnosis from our own records:
   decision_records = 1,986 calls (3 saves) + 63 chat telemetry rows; the remaining ~1,300 were the UNMETERED
   pool — _llm_reaction / _author_news_llm / _author_comms_llm / _resolve_events + stress/demo/test tools wrote
   NO audit row anywhere. A7 (kill switch + session budget) sat at the right chokepoint but shipped UNLOADED:
@@ -1047,7 +1047,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   temp store (the old version mutated live gate state, which would now burn real windows). Live proof: the
   governor's first minutes already ledgered a real `decider:coa_selection` call. Regression sweep green
   (contractor 8/8 · route 12/12 · pricing 11/11 · offers 14/14).
-- Controls for Ken: kill switch / budget via `/v1/llm/budget_set` {"killed":true} · status+ledger via
+- Controls: kill switch / budget via `/v1/llm/budget_set` {"killed":true} · status+ledger via
   `/api/ops/llm_spend`. At the observed ~$0.076/call, the 90/hr default ceiling ≈ $6.8/hr worst case — tune
   `llm_calls_per_hour` in config to taste.
 - Follow-ups (BACKLOG): chat-priority lane (player conversation should outrank background drivers for window
@@ -1055,7 +1055,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   allowed); stress/demo/test tools should require an explicit override to consume real calls.
 
 ### #128 N1 — NPC CONTRACTOR CLAIM DRIVER (dark until N2) — ✅ bridge 2026-07-02
-- **Ken doctrine (require NPCs to perform accepted missions) — first slice.** The market
+- **NPCs perform accepted missions — first slice.** The market
   was already claimant-agnostic by design; N1 builds the missing decision layer: `contractor_candidates`
   draws the LEGAL (faction × open job) menu — not the issuer, not the target, not criminal/player, trust
   toward the issuer ≥ 0, and the ship census must actually cover the verb (fight ships; trade ships for
@@ -1071,7 +1071,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   12/12 · recognize 17/17). Suite added to the watcher CI gate (arms at its next manual start).
 
 ### #127 G5 RESIDUE KILL — ghost offers root-caused: Orphan_check self-validation cue — ◐ deployed, in-game convergence pending 2026-07-02
-- **Ken's board (~20 offers) vs bridge truth (10 open jobs) — the ledger was honest, the board was haunted.**
+- **The in-game board (~20 offers) vs bridge truth (10 open jobs) — the ledger was honest, the board was haunted.**
   Root cause chain: /refreshmd wipes `Registry.$ByJob` while MD offer instances persist in the save; /reloadui
   wipes the Lua `_contracts` tracker; the next poll re-offers every open job → a NEW instance per job while the
   old ones become unreachable orphans (unregistered → `contract_withdraw` can't find them; only ACCEPTED
@@ -1086,7 +1086,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - **VALIDATED (cited):** Forge project/validate — **structuralErrors 0** (XSD-legal; the 3 "unresolved cue
   `parent`" findings are a validator false-positive on the MD keyword — Cleanup_on_load ships the same form,
   in-game proven; 5 missing-listener findings = partial file-set artifact). Staged synced. **In-game (the ◐):**
-  after Ken's next /refreshmd + quicksave→quickload, the board must converge to exactly the poll set (10), all
+  after the next /refreshmd + quicksave→quickload, the board must converge to exactly the poll set (10), all
   titles/verbs coherent; orphans also self-clear within 60s once new-generation instances exist.
 - Forge tool-improvement banked (Forge ROADMAP): teach the cue-ref resolver the `parent`/`this`/`static`
   keywords so hand-authored MD doesn't cry wolf on every validate.
@@ -1102,7 +1102,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   recognize 17/17 · risk-watch 4/4) · CI gate PASS on reload. Closes the last build item of the A6 REMAINDER —
   only the in-game accept_risk-loss observation (cadence-gated ◐) remains.
 
-### #125 DEFECT (Ken, live board): "Patrol Contract" objective read "DELIVER supplies" — type/verb divergence killed at the source + live rows self-healed — ✅ 2026-07-02
+### #125 DEFECT (live board): "Patrol Contract" objective read "DELIVER supplies" — type/verb divergence killed at the source + live rows self-healed — ✅ 2026-07-02
 - **Mechanism:** the legacy `hire_contractors` route guessed job TYPE from task_type (default patrol), then
   snapped the VERB to the assessment's legal set — for a supply_shortage op (legal = deliver, escort) that made
   type=patrol + verb=deliver, and every layer split along the seam: title/objective-prefix followed the type,
@@ -1114,14 +1114,14 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   (3) oracle cases `job_type_follows_verb` (exact repro: supply_shortage + legacy hire) + `legacy_rows_self_heal`.
 - **VALIDATED (cited):** route_decision_selftest **12/12** live · regression sweep green (recognize 17/17,
   verbs 12/12, offers 14/14, pricing 10/10, risk-watch 4/4) · **LIVE-SAVE proof:** /api/ops/advance on
-  game_631085856 healed all 4 divergent rows (alliance job_460d211218 = Ken's screenshot, holyorder, argon,
+  game_631085856 healed all 4 divergent rows (alliance job_460d211218 = the screenshot case, holyorder, argon,
   antigone) → jt=supply·verb=deliver confirmed via /api/jobs. In-game board text refreshes at the next
   escalation withdraw+re-offer cycle (reward-keyed tracker) or reload.
 - En-route fix, courtesy of the #123 wrapper: first reconcile draft hit UNIQUE(save_id,job_key) — the 500
   traceback named it in one fetch; duplicate-row semantics added same turn.
 
 ### #124 A6 SEEK_CEASEFIRE — a broke faction TALKS instead of spending — ✅ bridge 2026-07-02
-- Ken doctrine (use diplomacy to postpone conflict during preparations):
+- Doctrine (use diplomacy to postpone conflict during preparations):
   combat routing options now include `seek_ceasefire` when the faction is BROKE (contract unpriceable est<=0,
   or est >= 50% of liquid treasury) AND the counterparty is war-ELIGIBLE (#65 — never xenon/khaak/criminal).
   Choosing it stands the task down (order_id=ceasefire_sought, no job, world event) and opens a ceasefire
@@ -1147,7 +1147,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   (`hire:<verb>` from derive_legal_verbs(op)[:3]) and Player2's verb choice rides the job into MD gating.
   #122's post-restart verification ladder is complete; the 3-layer restart hardening survived its first live
   cycles (watcher relaunched 14:19, two clean reloads since).
-- **Restart-gap note (honest):** between 14:02 and Ken's 14:19 relaunch the watcher stopped reacting to file
+- **Restart-gap note (honest):** between 14:02 and the 14:19 relaunch the watcher stopped reacting to file
   changes entirely (host mtimes verified fresh via Glob; no ci_gate entries). Cause unproven — QuickEdit
   select-mode pause or exited window are both consistent. If it recurs: click the console, press Enter/Esc.
 - **Tooling banked (BACKLOG):** the gate's catch block should read the 500 body and log failing check names +
@@ -1176,7 +1176,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   follow_support toward co-belligerents is now one derivation line away).
 - **VALIDATED (cited):** recognize_selftest **17/17** live (engagement_shared_id + co_victims_recorded on a
   two-victim Xenon brawl) · verbs 12/12 · offers 14/14 unregressed.
-- **🏁 A5 COMPLETE — every edge case from Ken's fleet-battle walkthrough is closed:** (a) exclusivity #110 ·
+- **🏁 A5 COMPLETE — every edge case from the fleet-battle walkthrough is closed:** (a) exclusivity #110 ·
   (b) engagement identity #121 · (c) battle-resolution sensing #110 · (d) player-as-attacker guard #106 ·
   (e) threat-aware routing #120. From walkthrough to closed cluster: same day.
 
@@ -1194,7 +1194,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   only (b) engagement identity remains.
 
 ### #119 Workflow self-audit closeout — oracle gaps + BACKLOG reconcile — ✅ 2026-07-02
-- Ken's check workflow compliance audit found two R-sprint slips, both fixed same-turn:
+- A workflow compliance audit found two R-sprint slips, both fixed same-turn:
   (1) evacuate/recover derivation rules had NO oracle cases (the runbook's own layer 6, skipped in the sprint's
   velocity) — added station_damage→evacuate, battle_wreckage→recover, single_loss→NO-recover, coverage span:
   **verb_engine_selftest 10/10 live**; (2) BACKLOG G4 text was two eras stale vs the ROADMAP/scoreboard —
@@ -1203,8 +1203,8 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   are the first skipped. Countermeasure already exists (the runbook's layer list); the miss was not consulting
   it per-unit during the sprint. Sustain: end-of-sprint audit pass against the runbook checklist.
 
-### #118 ESCALATION LEAK CLOSED (Ken board audit: defense budget increase) — ✅ bridge 2026-07-02
-- Ken read the live board and caught the leak: BOTH raise paths ignored the #104 posting ceiling — the
+### #118 ESCALATION LEAK CLOSED (board audit: defense budget increase) — ✅ bridge 2026-07-02
+- Reading the live board showed the leak: BOTH raise paths ignored the #104 posting ceiling — the
   commander `raise_reward` (×1.5, capped only by op reserve) and the stale-job escalation (+25% each pass) —
   so factions escalated ignored contracts right past their own spending discipline. Compounding raises =
   runaway defense allocation.
@@ -1229,7 +1229,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - **VALIDATED (cited):** Forge 0 structural both passes (staged synced) · verbs 8/8 · offers 14/14 ·
   recognize 15/15 unregressed.
 - **🏁 TIER-1 SCOREBOARD: 11 of 11 mission types EXIST — 2 PAID (R1 escort, R3 patrol), 9 WIRED awaiting the
-  #97 flown-and-paid standard.** The substantiation set (Ken's directive, wiki opord-mission-requirements) is
+  #97 flown-and-paid standard.** The substantiation set (wiki opord-mission-requirements) is
   fully built; what remains is flying it.
 
 ### #116 R10 EVACUATE + gate registry/runbook (refactor decision) — ◐ rides next reload 2026-07-02
@@ -1247,7 +1247,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   ownerless-hull probe).
 
 ### #115 R2 FOLLOW AND SUPPORT — the #97 doctrine case, wired — ◐ rides next reload 2026-07-02
-- The verb Ken's fighter-squadron flight demanded: `Follow_Gate` binds a REAL tasked friendly combat element in
+- The verb the fighter-squadron flight called for: `Follow_Gate` binds a REAL tasked friendly combat element in
   the AO, `objective.follow` guidance, hands off to `RML_Follow_Object.FollowObject` (500m–10km station-keeping
   band; the library is deliberately open-ended — vanilla design: the CALLER ends it). MY end cues implement the
   doctrine: **element survives the window → success; element destroyed → failure** (both signal the shared
@@ -1333,7 +1333,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   report_on_op · fires_once) · route 6/6 · recognize 12/12 unregressed.
 
 ### #108 A6 DECISION HALF — contracts are now a CHOICE with costed options (make-vs-buy-vs-talk-vs-risk) — ✅ bridge 2026-07-02
-- **Ken's doctrine is in the prompt.** `route_pending_tasks_llm` briefs now carry the real numbers: treasury
+- **The doctrine is in the prompt.** `route_pending_tasks_llm` briefs now carry the real numbers: treasury
   available, contractor estimate with % of liquidity, own combat strength, and the doctrine line "money spent
   on contractors is money not spent rebuilding; a poor faction talks before it spends." Options are COSTED:
   commit fleet (no treasury, attrition risk) · hire (~N Cr, X% of liquidity) · ask ally (diplomatic capital) ·
@@ -1387,7 +1387,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   job_type) · economy task types routed through the existing chooser (A6 merge point).
 
 ### #104 A6 SLICE — ContractPolicy block + treasury-fraction pricing ceiling — ✅ bridge-live 2026-07-02
-- Ken doctrine (prevent insolvent factions from issuing expensive contracts): **one contract never commits more than 5%
+- Doctrine (prevent insolvent factions from issuing expensive contracts): **one contract never commits more than 5%
   of a faction's available liquidity** — `price_job` now min(threat price, available, available×
   POLICY_MAX_TREASURY_FRACTION). The audited irrationality (232k on 2.1M = 11%) prices at ≤105k; a rich faction
   still pays full threat price. Constants consolidated into ONE ContractPolicy block (probation trust/cap +
@@ -1414,7 +1414,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 ### #102 Patrol window from assessment + A3 PROBATION TIER — ✅ bridge-live / ◐ MD rides next refresh 2026-07-02
 - **Patrol window (the 232k-per-minute fix, #100):** Destinations mintime = 3min × urgency (u3=9min, u5=15min),
   maxtime double — the presence requirement now derives from the ASSESSED threat. Forge 0 structural; staged
-  synced; ◐ needs one more /refreshmd (landed after Ken's refresh).
+  synced; ◐ needs one more /refreshmd (landed after the last refresh).
 - **A3 probation tier (Design: make repeated abandonments affect offers):** `player_eligible_jobs` — trust ≤ -10 with the issuing
   faction hides contracts > 100k (the trust ledger IS the behavioral record: +3 completion / -2 abort); ≤ -50
   full cutoff unchanged; recovery restores the board. **VALIDATED LIVE: jobs_offers_selftest 10/10** incl. new
@@ -1435,7 +1435,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - ◐ IN-GAME: proves the first time a sector_pressure op commissions an escort — debuglog "AIC escort
   CAUSE-LINKED bind: <name>" + the briefed convoy IS the ship from the triggering events.
 
-### #100 R3 PATROL PAID IN-GAME + two doctrine defects from Ken's live review — ✅/defects-spec'd 2026-07-02
+### #100 R3 PATROL PAID IN-GAME + two doctrine defects from live review — ✅/defects-spec'd 2026-07-02
 - **R3 ✅ (Design: patrol completion and payment confirmed)** — second mission type through the complete loop
   (offer → SMESC → accept → RML_Patrol → completion → payout; dashboard: antigone spent 70,000 + argon 232,000).
   Requirements scoreboard updated.
@@ -1444,14 +1444,14 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   quiet seconds. FIX SPEC: patrol window derives from the ASSESSMENT (urgency/magnitude → mintime, e.g.
   10-30min) and a quiet AO should tend to conclude the OP (battle-resolution sensing, A5c) rather than pay full
   price for loitering — completion quality should scale payout (full = contact handled; partial = presence).
-- **DEFECT (economic doctrine — Ken):** respect faction finances when offering rewards Board shows 232k patrols from a faction with 283 own combat ships and 2.1M available.
+- **DEFECT (economic doctrine):** respect faction finances when offering rewards Board shows 232k patrols from a faction with 283 own combat ships and 2.1M available.
   → A6 spec'd: the FORCE-ECONOMICS GATE (make-vs-buy-vs-talk).
 - Board evidence also logged: duplicate same-name patrol offers (announce/re-list seam) + the flat-70k
   zero-intensity escorts persisting from pre-A1 ops (they conclude/expire out; new ops are floored).
 
 ### #99 A1 — ASSESSMENT PROPORTIONALITY FLOOR + ASSESSMENT RECORD at op formation — ✅ 2026-07-02
 - **AUDIT (the finding):** `recognize_threats` had NO floor — EVERY (victim, aggressor, sector) bucket became a
-  warning op, even one magnitude-1 event; Ken's board of trivial escorts confirmed it live. Evidence kept
+  warning op, even one magnitude-1 event; a board of trivial escorts confirmed it live. Evidence kept
   counts but not the WHAT (no event kinds, no threatened assets). Economy feed already had a floor (sev>=0.34);
   agreements are inherently significant. The combat feed was the hole.
 - **BUILT:** (1) `OP_MIN_EVENTS=2 / OP_MIN_MAGNITUDE=6.0` — a NEW op needs an assessed pattern (2+ events) or
@@ -1466,8 +1466,8 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - Downstream next: **A2** binds escorts from `assessment.threatened_assets` (the cause-linked convoy); A3
   eligibility tiers; A4 verb engine reads the assessment kinds/pattern for legal-verb derivation.
 
-### #98 SMESC hygiene (Ken briefing review ×2) — faction IDs never reach prose + Friendly Forces is MISSION-scoped — ✅ live 2026-07-02
-- Ken's Zyarth screenshot: raw faction id `split` in a Zyarth Patriarchy order (the id IS Zyarth — reads as the
+### #98 SMESC hygiene (briefing review ×2) — faction IDs never reach prose + Friendly Forces is MISSION-scoped — ✅ live 2026-07-02
+- Zyarth screenshot: raw faction id `split` in a Zyarth Patriarchy order (the id IS Zyarth — reads as the
   WRONG faction) + galaxy-wide fleet totals in b. Friendly Forces ("friendly situation IN THIS MISSION").
 - BUILT: `router._deid_prose` — whole-word faction-id→display-name over ALL LLM-sourced prose (scheme, main
   effort, phases, intent, endstate, o_sit enemy/friendly, constraints, repair policy), factions-table first +
@@ -1484,31 +1484,31 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - **Design: payment confirmed** Bridge: job_8dcf98ca2f `status=completed`. The COMPLETE chain, every link
   verified live: Player2/OPORD commissions → threat-priced offer on the Mission Offers board → SMESC briefing →
   accept (actor-signal) → create_mission → RML escort (real Antigone squadron, commandeered convoy) → dock →
-  MissionEnded → `reward_player` 70,000 Cr in Ken's account + logbook "Contract fulfilled" → Lua POST
+  MissionEnded → `reward_player` 70,000 Cr in the player account + logbook "Contract fulfilled" → Lua POST
   /v1/job/complete → bridge completion + treasury spend. **#75 mission-offers arc: core DELIVERED.**
 - Notes, honest: (a) the convoy was the pre-#95 FIGHTER SQUADRON (4 ships — commandeer moves the whole
   squadron; noted for A2) and completion happened despite the #96 sector-destination bug (squadron docked
   in-sector anyway) — fresh escorts use the station-destination + freighter filter; (b) antigone trust reads -2
   where completion +3 over abort -2 should net +1 — VERIFY complete_job's trust bump fired (BACKLOG small);
   (c) faction budget_spent not confirmed in this check (route shape) — confirm on the dashboard.
-- **KEN DOCTRINE BANKED (→ A2 spec): the escort target must have a GOAL derived from the mission statement** —
+- **DOCTRINE BANKED (→ A2 spec): the escort target must have a GOAL derived from the mission statement** —
   "escort the convoy TO SAFETY/its destination", stated in the briefing, the objective text, and enacted by the
   ship's actual behavior. No escorting things in circles. #96's dock-destination is the mechanical half; A2
   adds the causal half (the goal comes from the ASSESSED operation, and the order SAYS it).
 
 ### #96 Escort could NEVER COMPLETE — destination must be a DOCKABLE OBJECT, not a sector — ◐ fixed 2026-07-02
-- Ken escorted 20 min open-ended. Debuglog: `BOUND from=Second Contact XI to=Second Contact XI` (pre-#95
+- An escort ran 20 min open-ended. Debuglog: `BOUND from=Second Contact XI to=Second Contact XI` (pre-#95
   fighter, already in the AO) AND `RML_Escort.SearchReinforcements: 'null' is not of type component` every 10s
   — root cause: I passed a raw SECTOR as TargetLocation; the RML calls `$TargetLocation.sector` (null on a
   sector) and completion = the convoy DOCKING at the destination — impossible at "a sector".
 - FIX: `$TargetLocation` = find_station(issuing faction, AO) → fallback any AO station → offer station.
   Docking completes the run even when departure == destination sector. Bound debug line now prints the dock.
-- Ken's stuck escort: unrecoverable instance — abort (or let the 5h window fail it); contracts accepted after
+- The stuck escort: unrecoverable instance — abort (or let the 5h window fail it); contracts accepted after
   next /refreshmd run convoy→dock→payout. VALIDATED: Forge 0 structural, staged synced. ◐ in-game on the next
   fresh escort. (A2 cause-linked binding remains the real shape; this makes the interim mechanically sound.)
 
-### #95 Escort binding filter DEFECT (Ken in-game find: a FIGHTER got bound) — ◐ fixed, rides next reload 2026-07-02
-- Ken accepted an escort and the bound "convoy" was ANT Fighter Squadron Eclipse Vanguard. Root cause: my
+### #95 Escort binding filter DEFECT (found in-game: a FIGHTER got bound) — ◐ fixed, rides next reload 2026-07-02
+- On accepting an escort, the bound "convoy" was ANT Fighter Squadron Eclipse Vanguard. Root cause: my
   invented `purpose=` attribute on find_ship was SILENTLY IGNORED by the engine (no error, no filter) — the
   real attribute is `primarypurpose`. Fixed with vanilla's exact find-a-real-freighter form (gm_trackship:853):
   `class="[class.ship_l, class.ship_m]" primarypurpose="purpose.trade" commandeerable="true" docked="false"`.
@@ -1525,20 +1525,20 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   (2) escort `find_ship` now `sortbydistanceto=$PatrolSector` (kuertee find_station shape) — binds the hull
   nearest the AO instead of first-match-anywhere.
 - VALIDATED: Forge MD+Lua 0 structural (staged synced). ◐ effects visible on contracts accepted after the next
-  /refreshmd + /reloadui (Ken just reloaded the PREVIOUS batch — these two ride the following one; no rush,
+  /refreshmd + /reloadui (the PREVIOUS batch was just reloaded — these two ride the following one; no rush,
   they change tuning, not mechanism).
 
 ### #93 G4a ESCORT BINDING — real freighters under real escort, losses feed the war — ◐ in-game pending 2026-07-02
-- Ken's rule (require a real object that can be bound to every contract): escort contracts now `find_ship` a REAL trade
+- Rule: a real object is bound to every contract: escort contracts now `find_ship` a REAL trade
   freighter of the issuing faction at activation; leg-1 objective = `objective.escort object=$TargetShip`
-  (X4 renders "target is in <sector>" then refines in-sector — Ken's described vanilla UX); proximity gate
+  (X4 renders "target is in <sector>" then refines in-sector — the vanilla UX); proximity gate
   (player within 15km, gm_escort's ReachedDepartureLocation shape) then hands off to `md.RML_Escort.Escort`
   (TargetLocation = the AO — **RML COMMANDEERS the hull: deliberate doctrine, High Command requisitions a real
   freighter to run supplies into the contested zone**; rml_escort.xml:92). Ship survival→MissionEnded success→
   payout chain (#88); **ship LOST → hostile_event raised into the threat pipeline** (operations respond to the
   loss) + failed + release.
 - Cosmetic root cause KILLED: `objective.custom` without customaction was the long-standing create_offer
-  `'null' is not a string` (Ken's board correlation proved it; enums verified in md.xsd) — Lua otypes now use
+  `'null' is not a string` (board correlation proved it; enums verified in md.xsd) — Lua otypes now use
   real verbs (patrol/escort/deliver/destroy/find).
 - No bindable freighter → AO objective stands, timeout recycles (spec said "post as patrol" — documented
   deviation, simpler and equivalent in effect).
@@ -1547,8 +1547,8 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   /reloadui → accept an ESCORT contract → guidance to the real freighter → convoy runs to the AO → paid; or
   let it die → hostile event on the dashboard.
 
-### #88 addendum — LIVE IN-GAME EVIDENCE (Ken flying, 2026-07-02) — accept/abort/activate/penalty ALL PROVEN; one open diagnostic
-- **PROVEN IN-GAME (debuglog + bridge + Ken's screen):** accept → `AIC contract ACCEPTED` → `ACTIVATED
+### #88 addendum — LIVE IN-GAME EVIDENCE (live flight, 2026-07-02) — accept/abort/activate/penalty ALL PROVEN; one open diagnostic
+- **PROVEN IN-GAME (debuglog + bridge + screen):** accept → `AIC contract ACCEPTED` → `ACTIVATED
   jtype=patrol patrolsector=Second Contact II Flashpoint` (sector-by-name resolution WORKS) · abort →
   `AIC contract ABORTED` + mission cleared + **trust −2 bridge / −0.02 in-game rep** (both layers agreed) ·
   re-accept on a fresh job row · **Player2's escalation raise VISIBLE to the player** (patrol 232k→290k,
@@ -1557,15 +1557,15 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   1-element entry threw 6 property errors and killed objective setup. Fixed with the full 8-element shape from
   story_diplomacy_intro.xml:4614 `[sector, null, 0m, knownname, objective.patrol, 1min, 10min, null]`;
   Forge-clean; fresh accept ran StartMission with ZERO errors.
-- **OPEN DIAGNOSTIC:** Ken reports no yellow objective line on our mission entry (vanilla missions show
+- **OPEN DIAGNOSTIC:** No yellow objective line shows on our mission entry (vanilla missions show
   "1: <objective>"). RML_FlyTo provably runs set_objective step=1 flyto object=sector (rml_flyto.xml:315) and
-  the fresh instance threw no errors. Awaiting Ken's popup screenshot to discriminate: (a) empty objectives =
+  the fresh instance threw no errors. A popup screenshot is needed to discriminate: (a) empty objectives =
   attach failure; (b) "Undock" line = WORKING (rml_patrol.xml:301 gives docked players an undock objective
   first); (c) flyto line = working, earlier look was the pre-fix instance.
 
-### #92 NAV DIAGNOSTIC (Ken order): guidance mechanism PROVEN in-game; missing-bar root causes settled — ✅ 2026-07-02
+### #92 NAV DIAGNOSTIC: guidance mechanism PROVEN in-game; missing-bar root causes settled — ✅ 2026-07-02
 - Disposable `/navtest` chat command (aic_navtest.xml; kuertee Chat_Window_API text_entered shape — hotkeys
-  weren't firing for Ken) creates a mission to a REAL ship in the player's current sector. **DRIVEN BY AGENT
+  weren't firing) creates a mission to a REAL ship in the player's current sector. **DRIVEN BY AGENT
   via computer-use: typed navtest in F11 chat → notification + auto-activated mission + THE YELLOW "Fly to:"
   BAR rendering with full guidance** (screenshot evidence, ANT Energy Trader Mercury Sentinel, Black Hole
   Sun IV).
@@ -1579,11 +1579,11 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - Cleanup: NavTest completes within 5km ("NAV TEST PASSED") or on abort; file is stripped like proving.xml
   once G4a lands.
 
-### #91 SMESC: b. Friendly Forces always states FORCES (Ken briefing review) — ✅ live 2026-07-02
-- Ken's screenshot: an OPORD-less job's Friendly Forces contained only the Higher's-intent boilerplate. Fix:
+### #91 SMESC: b. Friendly Forces always states FORCES (briefing review) — ✅ live 2026-07-02
+- Screenshot: an OPORD-less job's Friendly Forces contained only the Higher's-intent boilerplate. Fix:
   when o_sit.friendly is absent, compose from the live fleet census (`list_fleet_strength`): "<Fac> fields N
   combat ships including M capital-class across the theatre." VALIDATED live on all 9 open offers: 7
-  OPORD-sourced + 2 census-fallback (the exact Antigone patrols Ken flagged). Also re-spotted: one no-location
+  OPORD-sourced + 2 census-fallback (the exact Antigone patrols in that screenshot). Also re-spotted: one no-location
   supply job still says "the operational area" in Higher's intent — the known economy-job tail, lands with G4a.
 
 ### #90 G5 repricing — FRAGO raises now reach the mission board (withdraw + re-offer) — ◐ in-game pending 2026-07-02
@@ -1624,7 +1624,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   synced). ◐ IN-GAME PENDING (the G6 gate): /refreshmd + /reloadui → accept a PATROL contract → objective
   arrow + kill/loiter progress from RML → complete → reward_player credits + rep + dashboard budget_spent.
 
-### #87 VANILLA MISSION PARITY AUDIT (Ken directive) — full overlap; G4 re-spec'd to hand off to vanilla RMLs — ✅ 2026-07-02
+### #87 VANILLA MISSION PARITY AUDIT — full overlap; G4 re-spec'd to hand off to vanilla RMLs — ✅ 2026-07-02
 - Deliverable: wiki [[vanilla-mission-parity-audit]] (linked in _index, READ BEFORE G4). Extracted the 7-stage
   canonical skeleton from gm_escort + gm_patrol (identical): GENERATE → OFFER → BRIEFING → ACCEPT → ACTIVATE
   (endtime + **RML library handoff** — vanilla splits mission FRAMING (gm_*) from GAMEPLAY (rml_*, ~60 libs)) →
@@ -1636,16 +1636,16 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   6 ◐ (abort ✅ — now `remove_mission type="aborted"` for engine abort accounting, this entry's code change,
   Forge-clean; timeout + relations guard ❌) · 7 ❌ (= G4). G4 re-spec'd in BACKLOG to the vanilla-exact shape;
   patrol first, in-game verify, then template.
-- VALIDATED: skeleton/params read from Ken's own unpacked game files (gm_escort, gm_patrol, rml_patrol,
+- VALIDATED: skeleton/params read from the unpacked game files (gm_escort, gm_patrol, rml_patrol,
   rml_escort); type="aborted" change Forge validate 0 structural; staged synced.
 
 ### #86 FRAGO push MD half — situation changes now amend the player's LIVE contract — ✅ IN-GAME 2026-07-02
-- **IN-GAME PROOF (Ken's logbook screenshot):** "FRAGO: Antigone Escort Contract — Antigone Republic High
+- **IN-GAME PROOF (logbook screenshot):** "FRAGO: Antigone Escort Contract — Antigone Republic High
   Command amends your contract: [TEST] Hostile reinforcements inbound to the AO." Toast + mission-description
   amendment + logbook entry all landed on the live claimed contract (test frago injected via the diagnostic
   `/api/ops/test_frago` route — organic FRAGOs come from Player2 op amendments: escalations, reward raises).
   The "element under command" moment works.
-- Ken's priority-one task, unblocked by #84. EXTENDS the existing drain (no parallel channel): bridge
+- Priority-one task, unblocked by #84. EXTENDS the existing drain (no parallel channel): bridge
   `contract_frago` actions (from #83) ride the influence-drain → Lua action rebuild now forwards
   `job_id`/`summary` → new top-level MD `Frago_dispatch` cue matches the live mission cue via `Registry.$ByJob`
   and applies `update_mission description="FRAGO — <summary>"` (kuertee shipping shape — engine accepts
@@ -1663,13 +1663,13 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   parameter so background ticks can't race the temp store (first-run 4/5 flake).
 
 ### #85 [AI TEST] force-war slice STRIPPED (+ every-load defect found) & abort now costs reputation — ◐ in-game pending 2026-07-02
-- **Strip (Ken order):** `[TEST] Declare war on me` wheel choice + ForceWar_handler removed from
+- **Strip:** `[TEST] Declare war on me` wheel choice + ForceWar_handler removed from
   ai_influence_conversation.xml; ai_influence_proving.xml stubbed (mount forbids deletes). **DEFECT found during
   removal:** On_Force_War's condition was `md.Setup.Start` — it re-forced Alliance-of-the-Word→player to -1.0 on
-  EVERY GAME LOAD (matches Ken's logbook screenshot), not on hotkey press. The OPORD threat-forcer hotkey is
+  EVERY GAME LOAD (matches the logbook screenshot), not on hotkey press. The OPORD threat-forcer hotkey is
   deliberately KEPT until D-cleanup (recent debug tooling, different family). RESIDUE: the live save still
-  carries the forced -1.0 alliance→player relation from the last load — restoring it is Ken's call ("was 0").
-- **Abort reputation (Ken order):** MD Aborted cue now applies `add_faction_relation -0.02
+  carries the forced -1.0 alliance→player relation from the last load — restoring it (it was 0) is open.
+- **Abort reputation:** MD Aborted cue now applies `add_faction_relation -0.02
   reason=missionfailed` (vanilla's completion-notoriety mechanism, gm_bringitems:1040, negated; no
   missionaborted enum exists) + a "Contract abandoned" logbook entry. Bridge `release_job` dings trust -2 for
   PLAYER claimants only (completion is +3), with audit summary, adjust OUTSIDE the non-reentrant lock.
@@ -1686,29 +1686,29 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   prior listener shapes were doomed regardless. (2) md.xsd makes the `cue` attr use="required" — attempt-3's bare
   form was schema-illegal and never registered. (3) An accepted offer only enters the Mission Manager via
   `<create_mission cue offercue/>` (gm_bringitems.xml:846) + `set_objective_from_briefing` — we never called it,
-  so accepted missions evaporated (Ken's report).
+  so accepted missions evaporated.
 - **BUILT:** `Accepted` = `<event_object_signalled object="$Client" param="'accept'"/>` + hasmissionoffer/
   hasmission guards (kuertee's exact shape, lines 325-352) → shared `OnAccepted` library (create_mission,
   set_objective_from_briefing, stat.missions_accepted, remove_offer, raise contract_claimed, registry cleanup);
   `Accepted_offerevent` (static-sibling-name vanilla form) kept as guarded backup; Withdraw_contract now guards
   `$accepted` (cancel_cue on an accepted cue killed the live mission); Cleanup_on_load uses parent-in-actions.
 - **VALIDATED (cited):** Forge validate = structurally clean (known single-file artifacts only) · debuglog
-  `AIC contract ACCEPTED job=job_28344c07fd` (game 302.29) · IN-GAME: mission entered Ken's Mission Manager
-  (he aborted it — proof it existed) · bridge `/api/jobs` → `status=claimed`. FULL CHAIN: board offer → Accept →
+  `AIC contract ACCEPTED job=job_28344c07fd` (game 302.29) · IN-GAME: mission entered the Mission Manager
+  (it was aborted — proof it existed) · bridge `/api/jobs` → `status=claimed`. FULL CHAIN: board offer → Accept →
   actor signal → MD → create_mission → Lua POST /v1/jobs/claim → DB row claimed. **G3 ✅. Unblocks G4/G5/G6 + #83 MD half.**
 - **ABORT SLICE (shipped with this, ◐ in-game pending):** `Aborted` cue (`event_mission_aborted`,
-  kuertee:436) → remove_mission (clears the lingering log entry Ken hit) + raise contract_aborted → new Lua
+  kuertee:436) → remove_mission (clears the lingering log entry) + raise contract_aborted → new Lua
   `ContractAborted` → new bridge `/v1/jobs/release` (claimed→open; announce-once UNIQUE collision → cancelled;
   route-proven live: job_28344c07fd released ok:true). Needs /refreshmd + /reloadui + an accept-abort pass.
 - **Forge findings:** #8 validation missed XSD use="required" on event conditions; #9 `parent` keyword
   false-positives as unresolved cue ref; (#4 offer-accept lint now has its ground truth: lint for
   event_offer_accepted usage and suggest the actor-signal pattern.)
-- SMESC render fix ridealong (Ken screenshot): EXECUTION double main-effort/phasing deduped (only append
+- SMESC render fix ridealong (from a screenshot): EXECUTION double main-effort/phasing deduped (only append
   structured fields when the LLM scheme prose lacks them), "a escort"→"an escort" article fix in _human,
   double-period kill. Sandbox unit both cases: 1× main effort, 1× phasing, clean grammar.
 
 ### #75-G3 addendum 3 — accept-listener attempt 3 FAILED live; mechanism identified for attempt 4 — ◐ 2026-07-01
-- LIVE TEST (Ken accepted "Teladi Supply Contract" 100,000 Cr — sentence-case title + correct reward prove the
+- LIVE TEST (accepted "Teladi Supply Contract" 100,000 Cr — sentence-case title + correct reward prove the
   full current data path works): NO "AIC contract ACCEPTED" line, no claim POST. Three listener shapes now proven
   dead (child cue="parent" · child cue="$OfferCue" · top-level bare <event_offer_accepted/>): the event does NOT
   fire for our create_offer offers. ATTEMPT 4 must copy the gm libraries' REAL mechanism — acceptance arrives as
@@ -1717,7 +1717,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   offer-accept simulation/lint is now a three-failures-deep RC gap.)
 
 ### #83 FRAGO push to ACTIVE contracts — bridge half ✅ verified 2026-07-01 (MD half = UI task, blocked by G3)
-- Ken's priority order. BUILT: `memory.pending_contract_fragos` (CLAIMED jobs linked to ops → frago reports newer
+- BUILT: `memory.pending_contract_fragos` (CLAIMED jobs linked to ops → frago reports newer
   than the job's frago_ts marker) + `mark_contract_frago` (idempotence); `router.push_contract_fragos` → news
   ping "FRAGO from <faction> High Command: <summary>" + `contract_frago` action {job_id, summary} into the drain
   (actions channel — the MD half will route it to update_mission/set_objective on the live mission). Wired into
@@ -1734,13 +1734,13 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   full re-offer do BOTH (F5/F9 then /reloadui).
 
 ### #82 Real sectors on every location job (kills "the operational area") — ✅ bridge-verified 2026-07-01
-- Ken-endorsed worst-implementation pick executed: `memory.resolve_job_sector` — precedence explicit (op/task) →
+- Worst-implementation pick executed: `memory.resolve_job_sector` — precedence explicit (op/task) →
   latest hostile_event sector involving the pair → the faction's most-attacked recent sector (all observed data,
   nothing invented). Wired into route_task hire_contractors + the announce supply path (patrol path already
   carried the real contested sector). MD `flyto` objective at the resolved sector rides G4.
 - VALIDATED: job_pricing_selftest **7/7** (3 new precedence checks); jobs_offers 8/8.
 
-### #81 Briefings in ENGLISH + font-safe (Ken screenshot review) — ✅ verified 2026-07-01
+### #81 Briefings in ENGLISH + font-safe (screenshot review) — ✅ verified 2026-07-01
 - (a) "▯" artifacts = X4's UI font lacks em-dash/arrow glyphs → `_fontsafe` pass on all player-facing composer
   output (ASCII only, typographic chars mapped, whitespace collapsed). (b) "intensity 1.0" telemetry → prose
   buckets ("open war rages" / "heavy fighting continues" / "recurring skirmishes persist" / "tensions are
@@ -1751,7 +1751,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   agreement (BACKLOG small).
 
 ### #80 THREAT-SCALED CONTRACT PRICING (fixes flat-70k + reward-0 crawl) — ✅ verified 2026-07-01
-- KEN'S AUDIT: magnitude flowed hostile_event → conflict intensity → urgency → task priority, then DIED at the
+- AUDIT: magnitude flowed hostile_event → conflict intensity → urgency → task priority, then DIED at the
   cash register — OPORD_JOB_REWARDS was a static per-type table (every escort 70k), and #74's announce path
   posted at reward 0 relying on a 25%-per-strategic-tick escalation crawl (hours to a realistic price).
 - BUILT `memory.price_job(save, faction, type, urgency, target)`: reward = base[type] × (1 + 0.15·urgency) ×
@@ -1767,7 +1767,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   Blocked by G3 accept→claim + G4.
 
 ### #79 Generation-time claim-guard (Bannerlord proxy lesson: prose ≠ state) — ✅ verified 2026-07-01
-- SOURCE: Ken's proxy research (wiki bannerlord-proxy-lessons-llm-actions-vs-prose-2026-07-01) — captured an NPC
+- SOURCE: proxy research (wiki bannerlord-proxy-lessons-llm-actions-vs-prose-2026-07-01) — captured an NPC
   narrating acceptance of 20,000 denars with actions:[] and no state change. Rule: if it isn't a validated action,
   it didn't happen — and the MODEL must be told so, not just bounded by validators.
 - BUILT: `prompt_action_spec` (the ### Actions ### block in every action-bearing system prompt) now carries the
@@ -1781,7 +1781,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   decision_records already store most fields; this is a dashboard surfacing task (merged into task E).
 
 ### #75-G3/G5 addendum 2 — LIVE accept test after relaunch: cleanup ✅ (board clean, correct rewards, doctrinal
-  briefing renders with Enemy/Friendly/Groupings — Ken screenshot + our screenshots), but TWO defects remain ◐:
+  briefing renders with Enemy/Friendly/Groupings — screenshots), but TWO defects remain ◐:
   (a) **accept→claim still dead**: the $OfferCue-variable child-listener ALSO never fires ("Mission accepted"
   renders, no ACCEPTED debug line, no claim POST). Two shapes tried (parent keyword, variable). NEXT SHAPE (do
   this): a TOP-LEVEL static `instantiate="true"` cue with BARE `<event_offer_accepted />` (any offer), then read
@@ -1796,7 +1796,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   offline — two reload cycles spent on an event-delivery rule the validator can't see.
 
 ### #78 (G3c) SMESC fidelity upgrade — doctrinal subparagraphs from LIVE data — ✅ bridge-verified 2026-07-01
-- Per Ken's doctrine assessment (CFJP 5.0 shape): SITUATION now carries **a. Enemy Forces** (conflict-ledger cause +
+- Per the doctrine assessment (CFJP 5.0 shape): SITUATION now carries **a. Enemy Forces** (conflict-ledger cause +
   intensity, most-recent hostile_events activity, MDCOA fallback) / **b. Friendly Forces** (real combat-ship count
   from the op's mission analysis + higher's intent) / **c. Constraints** (the op's actual constraints). MISSION
   gains the WHEN and the CAF double-statement ("I say again"). EXECUTION renders the operation's REAL
@@ -1810,8 +1810,8 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
 - ◐ in-game render rides the next reload's fresh offers (same gate as #77).
 
 ### #77 (G3b) Mission briefings ARE the orders — five-paragraph SMESC briefing per contract — ◐ bridge-verified 2026-07-01
-- KEN'S DIRECTION (screenshot: empty briefing + =ReadText1025-0=): the briefing must read like a military order —
-  the player is being cut into a WAR EFFORT, not taking odd jobs. Format anchored to his NATO/CAF doctrine doc
+- DIRECTION (screenshot: empty briefing + =ReadText1025-0=): the briefing must read like a military order —
+  the player is being cut into a WAR EFFORT, not taking odd jobs. Format anchored to a NATO/CAF doctrine doc
   (five-paragraph SMESC).
 - BUILT: `router.compose_job_briefing` — 1.SITUATION (real op authorization, else live conflict-ledger cause,
   else pressure fallback) · 2.MISSION (who/what/where/why, per job type) · 3.EXECUTION (**the linked operation's
@@ -1824,7 +1824,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   active save pulls the Ministry operation's actual intent ("Restore freedom of movement without triggering wider
   war"). ✗→FIXED en route: a 100× reward regression (my "money is cents" theory was WRONG — one observation had
   spawned a bad unit theory; corrected in the AAR: cast with `1Cr * N` = N credits, never multiply at the boundary).
-- AMENDED same session (Ken review of the in-game render — SMESC confirmed rendering, verbatim-CAF quality, two
+- AMENDED same session (review of the in-game render — SMESC confirmed rendering, verbatim-CAF quality, two
   format defects): (1) the OBJECTIVES box duplicated the SMESC — it must carry the ELEMENT'S TASK. Added doctrinal
   task-verb tasking per job type (PATROL and SECURE / ESCORT / DELIVER / INTERDICT and DESTROY / FIND and DESTROY /
   RECONNOITRE) rendered as "Contractor element (you): <TASK>. Report completion for payment." with matching
@@ -1836,7 +1836,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   Open Briefing → five paragraphs incl. Groupings and Tasks; Objectives box shows ONLY the element task.
 
 ### #76 CONTRACT MONEY IS REAL — committed-liability accounting, affordability gates, pocket-aware prompts, trust on completion — ✅ verified 2026-07-01
-- AUDIT (Ken's questions): (1) relationships were NOT affected by jobs — only agreements had consequences (NF3);
+- AUDIT: (1) relationships were NOT affected by jobs — only agreements had consequences (NF3);
   (2) faction budget = DERIVED capacity (owned stations × credit rate × production health) − spent; OPORD ops
   reserve separately, but MARKET JOBS were neither reserved nor affordability-checked; (3) the 70k was drained
   only at COMPLETION (complete_job → record_budget_spend) — **route_task hire_contractors POSTED flat 50–70k
@@ -1845,7 +1845,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   (capacity − spent − committed) in memory; hire_contractors reward now capped at available (a broke faction
   posts an UNPRICED job the escalation loop prices later); escalation raise headroom is committed-aware; the
   Player2 escalation BRIEF now states the treasury outright ("your faction's own pocket — capacity/spent/
-  committed/available") per Ken's rule; complete_job now also builds TRUST (+3, attitude-only, ADR-005 legal —
+  committed/available") per the rule; complete_job now also builds TRUST (+3, attitude-only, ADR-005 legal —
   factions remember who does their work); budget_list + dashboard panel gained Committed / Available columns.
 - VALIDATED (cited): job_escalation_selftest **7/7** (new `raise_gated_by_committed`: capacity below outstanding
   commitments → raise option vanishes), jobs_offers_selftest **5/5** (new `completion_spends_and_trusts`:
@@ -1900,8 +1900,8 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   age 131s — #74's announce-once path is feeding the market); regression job_escalation 6/6. Host-side commit
   rides the hourly committer (workflow v2).
 
-### #75 MISSION OFFERS AS THE PLAYER CLAIM-SURFACE OVER market_jobs — SPEC'D 2026-07-01 (Ken decision)
-- DECISION (Ken, screenshots 2026-07-01): jobs are classify these as missions for the player. The universal work
+### #75 MISSION OFFERS AS THE PLAYER CLAIM-SURFACE OVER market_jobs — SPEC'D 2026-07-01
+- DECISION (2026-07-01, screenshots): jobs are classify these as missions for the player. The universal work
   object is the market_jobs ROW (one listing, dedupe key, budget-backed reward); surfaces are per-actor APIs —
   the vanilla MISSION OFFER UI for the player, bridge decisions for NPC/faction claimants. Claiming is
   first-come-first-served (claim_job already locks the row).
@@ -1925,7 +1925,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   claim + evidence + reservation (vetted-transfer rules).
 
 ### #74 FIX repeated PATROL/SUPPLY REQUEST message spam — announce-once via the job market — ✅ verified 2026-07-01
-- ROOT CAUSE (Ken's Messages screenshot: same request every ~5-15 min): `gameplay_generation_tick` (200s cooldown)
+- ROOT CAUSE (Messages screenshot: same request every ~5-15 min): `gameplay_generation_tick` (200s cooldown)
   enqueued a patrol/supply player communiqué UNCONDITIONALLY each tick — no dedupe, no job linkage; the same
   most-pressing sector/shortage kept winning → identical message forever. The announcement channel was being used
   as the work object.
@@ -2042,7 +2042,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   antigone" NPC>NPC scene lines** (#62/#63 in-game gate MET), **"Command: <faction> commits to a course of action"**
   COA decisions (#67 in-game gate MET), **news updates** (Antigone mounting defence), and the [AI TEST] war/relation
   test entries. The daemon picked argon↔antigone as the topical pair FROM the world_event my earlier forced scene
-  persisted — topical-pair selection proven live end-to-end. Ken confirmed the envelope-! icon = MESSAGES (high/low
+  persisted — topical-pair selection proven live end-to-end. Confirmed: the envelope-! icon = MESSAGES (high/low
   priority) vs the Logbook list.
 - Cadence context: daemon's first post-gameload strategic tick delivered the batch; forced /api/ops/decision_tick
   correctly returned fired:[] between tiers (healthy gate). Dedup audit BEFORE counts (same save): 2 agreements both
@@ -2062,7 +2062,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   is a KNOWN analyzer false positive (dynamic `log_<category>` names — Forge tool-improvement logged in the Forge
   ROADMAP). Forge workspace copy (%PROJECTS%\Mods\X4Mods\x4_ai_influence) was STALE (no aiscripts/, no
   opord_execution.xml) — synced G→F, sizes verified (aic_uix.lua 71803 both sides).
-- ✅ RELOAD-VERIFIED 2026-07-01 21:06Z (quicksave F5 → quickload F9 driven via computer-use, per Ken's method):
+- ✅ RELOAD-VERIFIED 2026-07-01 21:06Z (quicksave F5 → quickload F9 driven via computer-use, by the quicksave/quickload method):
   `game-log/status` after the reload = **status "clean"** — "No recent X4 errors or warnings mentioning
   x4_ai_influence"; erroring cues **[]** (On_DebugThreat error gone); the 4 order-param errors GONE (the OPORD
   order now registers). Remaining 11 issues are all benign unsigned-mod signature notices. Both load defects are
@@ -2122,11 +2122,11 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   On_action → MD set_faction_relation path (verified present, no MD change needed). Enabled relation_delta_limited in
   action_whitelist.json + ACTION_GRAMMAR (advertised to the model). `_relation_drain_actions` does the validate+emit;
   wired into run_scheduled_scene + _drain_from_tick. run_scheduled_scene got an optional a/b pair override.
-- MD/FORGE: per Ken, MD is authored in the Forge — but reconcile confirmed On_action ALREADY handles adjust_relation
+- MD/FORGE: MD is authored in the Forge — but reconcile confirmed On_action ALREADY handles adjust_relation
   ($fidA/$fidB → set_faction_relation, oldRel+$relation), so this needed NO new MD, only verification (read in the
   Forge tree). Directive satisfied by verification, not authoring.
 - VALIDATED: relation_move_validator 6/6, scheduler 5/5 (incl. relation_action_emitted), actions 18/18 (updated for
-  the now-enabled verb), proposal 8/8, tick 4/4. LIVE on the ACTIVE save game_333930704 (Ken had reloaded → new
+  the now-enabled verb), proposal 8/8, tick 4/4. LIVE on the ACTIVE save game_333930704 (after a reload → new
   save id; the old game_707480512 is orphaned): argon "let us discuss trade & security" / paranid "your hollow
   offers mean nothing" → **Player2 emitted a validated relation move paranid→argon −0.05** (bounded, attitude-only,
   eligibility-checked; correctly REJECTED for xenon pairs = excluded faction).
@@ -2135,7 +2135,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   format; the Lua+MD path is proven; only the visual confirmation is pending (needs the game focused).
 
 ### #64 relation-move eligibility validator (DeadAir-grounded) — ◐ bridge done, MD dispatch via Forge pending 2026-06-30
-- GROUNDED (x4-reference-mods skill + Ken's DeadAir resources): ported dynamicwardiplomacy.xml's relation model —
+- GROUNDED (x4-reference-mods skill + DeadAir resources): ported dynamicwardiplomacy.xml's relation model —
   legal move requires FactionOne≠FactionTwo, target isactive, target NOT in ExcludedFactions (civilian/criminal/
   khaak/smuggler/visitor/xenon/ownerless/yaki), bounded ±5 step, result clamped to the ±25 diplomatic band. This is
   the "eligibility model the bridge lacked" (per the skill).
@@ -2143,7 +2143,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   only (anti-cheat OK). Selftest run_relation_move_validator_selftest → **6/6** (valid move, excluded target rejected,
   self rejected, unknown rejected, step bounded ±5, band-limit no-op rejected). Route
   /api/ops/relation_move_validator_selftest. Regression green (scheduler 4/4, tick 4/4, consequence 6/6).
-- ◐ REMAINING (per Ken 2026-06-30: MD is built in the FORGE at localhost:3000): (a) bridge emits a validated
+- ◐ REMAINING (2026-06-30: MD is built in the FORGE at localhost:3000): (a) bridge emits a validated
   relation action into the drain actions[] channel + enable relation_delta_limited (bounded) in the whitelist; (b)
   the MD dispatcher — the relation actuation On_action→set_faction_relation ALREADY exists in ai_influence_contract.xml
   (SPEC 1d-W2); any new/changed MD (e.g. status_update handler) is authored in the FORGE, not by hand; (c) in-game
@@ -2163,7 +2163,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   full fury…", Ministry "your empty threats amuse us… pay tribute on our terms" — both in character, ministry
   replying to the demand, persisted + surfaced as overheard news.
 - RESULT: NPC>NPC scenes now happen AUTONOMOUSLY in the live loop, both sides remember, and the player sees them in
-  the logbook. Ken's goal (NPC>NPC works like player>NPC, world supplies the message) is live end-to-end on the
+  the logbook. The goal (NPC>NPC works like player>NPC, world supplies the message) is live end-to-end on the
   bridge+feed. ◐ remaining: the in-game logbook render is the existing news path (proven for other feeds); a visual
   in-game confirmation of an overheard line is the last ◐. Scene actions[] execution rides #64.
 
@@ -2172,7 +2172,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   relationship trust/resentment + most-recent shared world event). Player2 speaks for A via decide_actions →
   {A_says, actions_a[]}; then for B GIVEN A's line as the incoming message → {B_says, actions_b[]}. Both whitelisted +
   audited; defers cleanly (no half-scene) if Player2 is down. Routes /api/ops/faction_scene(_selftest).
-- TRANSPORT FIX (the key live enabler — the thing Ken kept pointing at re: the Bannerlord method): decide_actions
+- TRANSPORT FIX (the key live enabler, from the Bannerlord method): decide_actions
   now calls `player2.complete` (stateless POST /v1/chat/completions, system+user) instead of `npc_complete` (npc
   spawn+chat). npc_chat returns in-character PROSE, so the {response, actions[]} JSON contract came back EMPTY live;
   /v1/chat/completions returns raw text we parse as JSON. This fixes ALL of proposal mode live, not just scenes.
@@ -2180,7 +2180,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   game_707480512 (real LLM, 5.6s): Split→Teladi "submit to our rule or be crushed!" (dialogue_only, status_update);
   Teladi→Split "We will not bow to tyrants… you would do well to reconsider before you lose profit" (dialogue_only,
   logbook_entry, status_update). Both doctrine-consistent, B replies to A's actual line, whitelisted actions both
-  sides. This is NPC>NPC working like player>NPC with the world supplying the message (Ken's goal).
+  sides. This is NPC>NPC working like player>NPC with the world supplying the message (the goal).
 - ◐ NEXT (#63): scheduler (which pairs get scenes + cadence), memory writeback (both remember), player surface
   (overheard/news/transmission). This unit = the scene GENERATOR + contract; #63 = schedule + persist + surface.
   Also unblocks #64 now that there's a real producer of mvp actions[].
@@ -2215,7 +2215,7 @@ the ghost-offer kill, the Registry heal, and Orphan_check are all proven against
   include negotiation ×8 + coa_selection ×2 (were faction_action-only). Regression green: decision_tick 4/4,
   decision_adapter 4/4, negotiation_scoring 9/9, actions 18/18.
 - ◐ TAIL: the drivers DECIDE + resolve (attitude/records); turning a resolved COA/deal into in-game SHIP ORDERS is
-  the ExecAuth issuer + #64 dispatcher (gated on the game). Cadence (300s/900s) is tunable if Ken wants faster/
+  the ExecAuth issuer + #64 dispatcher (gated on the game). Cadence (300s/900s) is tunable for faster/
   slower visible activity. The remaining 38-proposal backlog drains on the throttled tier over time.
 
 ## ★★★ GOVERNING ARCHITECTURE — PLAYER2 INTENT, X4 VALIDATED EXECUTION (spec'd 2026-06-30, Bannerlord capture)
@@ -2273,7 +2273,7 @@ inventory (D1–D9), §11 fact-vs-judgment bright line, §10 fallback (defer/moc
 SECOND-LAYER→DOCUMENT→AAR). The recipe per decision point: stop-engine-at-advisory → commit-validator → router `_llm`
 driver (defer-on-fail) → reframe old selftest as advisory → stub-Player2 driver selftest.
 
-## ★★★ EPIC OPORD-EXEC — EXECUTION AUTHORITY (spec'd 2026-06-29, Ken/Codex — `OPORD Execution Authority Update`)
+## ★★★ EPIC OPORD-EXEC — EXECUTION AUTHORITY (spec'd 2026-06-29, Codex — `OPORD Execution Authority Update`)
 The release gate: OPORD task → REAL X4 ship order → OBSERVED execution. Without it OPORD is a planner/market
 coordinator; with it, a command layer over the X4 sim. Split: deterministic bridge SPINE (testable) + in-game ARMS.
 - **✅ PHASE A+B DONE + selftest-verified 2026-06-29 — the bridge execution spine.** Tables `opord_asset_leases`
@@ -2320,7 +2320,7 @@ coordinator; with it, a command layer over the X4 sim. Split: deterministic brid
   debuglog iteration on create_order/find-ship/event-firing); precise target-sector resolution; full watchdog +
   authority tiers; dashboard execution panel (Phase F). Bridge spine + aiscript + issuer are all wired for it.
 
-## ★★★ EPIC OPORD — MILITARY OPERATIONS COMMAND LAYER (spec'd 2026-06-29, Ken — `OPORD_Update` spec sheet)
+## ★★★ EPIC OPORD — MILITARY OPERATIONS COMMAND LAYER (spec'd 2026-06-29 — `OPORD_Update` spec sheet)
 Turn raw strategic pressure into ONE durable, valued, executable operation per threat (mission → COAs →
 deterministic wargame/doctrine score → OPORD/SMESC → tasks routed to fleet orders / job market / agreements →
 SITREP/FRAGO/AAR → world events/narrator/dashboard). Deterministic engine owns lifecycle + selection + budget +
@@ -2359,14 +2359,14 @@ mandates a strict 10-phase build order; we follow it, one scoped+validated phase
   ordered ships) via `find_ship_by_true_owner`+`add_to_group`, so any combat the player's forces are in POSTs
   hostile_events. (2, MOD, Forge-validated, ◐ in-game) DEBUG hotkey **Shift+V** "Force OPORD Threat" → injects one
   Teladi→Argon hostile_event in the player's sector via the proven `AIChat.hostile_event`→`/v1/hostile_events` path,
-  so the whole pipeline can be proven live in-game on demand. **⚠️ 2026-06-29 (Ken): HOTKEYS DON'T WORK in Ken's
+  so the whole pipeline can be proven live in-game on demand. **⚠️ 2026-06-29: HOTKEYS DON'T WORK in this
   setup — the whole Hotkey_API is inert (even the shipping shift+c chat hotkey); chat opens via the interact-menu
   "Speak to AI", not a key. So the Shift+V debug trigger is DEAD — do NOT build/rely on hotkeys.** Replacements that
   WORK: (a) real combat feeds it (the player-fleet watch posts hostile_events when the player's ships fight — the
   in-game-native path, no key); (b) a forced event via the bridge `/v1/hostile_events` (proven — save
   `opord_live_proof` shows a fully populated op chain on the dashboard now); (c) TODO if an on-demand in-game force
   is wanted: wire it to the WORKING chat path (a debug chat command), not a hotkey. ◐ STILL OPEN (heavier remainder):
-- **◐ DEFERRED BACKLOG — OPORD Phase 2 EXTENSIONS (revisit after the full OPORD scope is built; Ken 2026-06-29).**
+- **◐ DEFERRED BACKLOG — OPORD Phase 2 EXTENSIONS (revisit after the full OPORD scope is built; 2026-06-29).**
   Threat recognition logic is done + correct, but its INPUT feed is narrow. To make operations actually populate
   from the live galaxy, broaden the threat sources:
   1. **Broaden the combat feed** — `hostile_events` is currently POSTed mainly for our ordered/watched ships
@@ -2464,7 +2464,7 @@ mandates a strict 10-phase build order; we follow it, one scoped+validated phase
   arc. Optional refinement: tiered leadership/station-manager propagation scoping (baseline = importance-scoped
   briefing already works); LLM news-prose wrapper.
 - **✅ PHASE 9 — DASHBOARD OPERATIONS PANEL + HEALTH WARNINGS, DONE + verified 2026-06-29.** `memory.operations_health(save_id)`
-  computes per-op warnings (Ken's list + spec's): no_selected_coa, opord_no_tasks, stale_unclaimed_job,
+  computes per-op warnings (the spec's list): no_selected_coa, opord_no_tasks, stale_unclaimed_job,
   budget_reserved_no_link, **concluded_open_jobs** + **concluded_pending_agreements** (cleanup-regression detectors —
   a live guard on the P7 hardening), repeated_fragos_no_progress, no_reports, active_too_long. Routes
   `/api/ops/health` + `/api/ops/health_selftest`. Dashboard: new **Operations / OPORD** panel (index.html + app.js
@@ -2500,7 +2500,7 @@ mandates a strict 10-phase build order; we follow it, one scoped+validated phase
   FEED (Phase-2 EXTENSIONS): nothing populates `hostile_events` in normal play (mod combat handler watches only
   ordered/watched ships). Build the feed broadening → natural play proves P10 end-to-end in-game.
 
-### ★ OPORD SPEC ↔ IMPLEMENTATION DIFF (Ken 2026-06-29 — point-by-point gap register)
+### ★ OPORD SPEC ↔ IMPLEMENTATION DIFF (2026-06-29 — point-by-point gap register)
 Walked `OPORD_Update.md` against the build. ✅ = done+verified, ◐ = partial, ❌ = not built.
 **✅ FULLY COVERED:** data model (4 tables + indexes incl. partial-unique active-threat); threat recognition
 (hostile + economy + agreement sources); mission analysis; COA generate→screen→wargame→doctrine-score→select
@@ -2547,9 +2547,9 @@ P6 only creates proposals); POST-PASS backlog (Codex #3 conflict-intensity abate
 cadence, faction-level budget gate, drill-down expand-UI); Phase-2 threat-feed EXTENSIONS (broaden combat detection
 + conflicts/economy/agreement threat sources) so ops actually populate in normal play.
 
-## ★★★ EPIC I — SYNTHETIC PERSISTENT NPC IDENTITY LAYER (spec'd 2026-06-28, Ken) — Neural Link becomes the identity authority
+## ★★★ EPIC I — SYNTHETIC PERSISTENT NPC IDENTITY LAYER (spec'd 2026-06-28) — Neural Link becomes the identity authority
 
-### ★ NPC BLACKBOARD PERSISTENT-IDENTITY PROBE (Ken 2026-06-29) — could make identity SIMPLER than evidence-scoring
+### ★ NPC BLACKBOARD PERSISTENT-IDENTITY PROBE (2026-06-29) — could make identity SIMPLER than evidence-scoring
 **Question:** can we attach our OWN durable key to an NPC via X4's Blackboard (`SetNPCBlackboard`/`GetNPCBlackboard`)
 that survives save/reload even though the runtime UniverseID regenerates? If yes → `blackboard_persistent_key`
 becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), upgrading EPIC I.
@@ -2579,7 +2579,7 @@ becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), u
   payload_type/npctemplate/restored_match intact). **◐ IN-GAME (the actual proof — not yet run):** Phase 1
   same-session write→read; Phase 3 save/reload (runtime id changes, handle still resolves to same person); then
   matrix / duplicate / despawn→template. Phase 5: grep the decompressed save for the token.
-- **★★ IN-GAME PROVEN 2026-06-29 (Phase 1 + Phase 3 PASS, REAL data) ★★** Ken talked to Manda Smitt, saved BEFORE,
+- **★★ IN-GAME PROVEN 2026-06-29 (Phase 1 + Phase 3 PASS, REAL data) ★★** Talked to Manda Smitt, saved BEFORE,
   reloaded, talked again (AFTER). The collector fired both times; the bridge verdict for `game_301276512` is
   **`OBJECT_REF`** — `object_ref_survived:true`, `string_key_survived:true`, `survived_runtime_id_change:true`,
   Manda's runtime id **369722098 → 201804655** across the reload. The minted string key written at 369722098 was
@@ -2595,7 +2595,7 @@ becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), u
   blackboards (no shared name|faction slot to collide). VALIDATE: bridge tracks two same-name "Manda" NPCs with
   distinct tokens as SEPARATE identities (no merge), each survives independently → OBJECT_REF; bb_selftest 8/8.
   Phase 6 in-game (two real same-name crew) is the final confirm; mechanism is sound.
-- **🛠️ PHASE 6/7 CHARACTERIZATION (Ken 2026-06-29 — advance phases 6 and 7 under the workflow).** RECONCILE: the
+- **🛠️ PHASE 6/7 CHARACTERIZATION (2026-06-29 — phases 6 and 7).** RECONCILE: the
   bridge verdict (`blackboard_verdict` dup_ok + template_fallback_ok) and `run_blackboard_probe_selftest`
   (OBJECT_REF/HYBRID_TEMPLATE/SYNTHETIC + dup) ALREADY exist + pass; the collector already captures `npctemplate`.
   REAL gaps: (P6) collector never EMITS a `duplicate`-phase row, so dup_ok has no in-game data; (P7) despawn→template
@@ -2644,7 +2644,7 @@ becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), u
     reload. VALIDATE: `blackboard_bind_selftest` **9/9** (chat_npc_key token+fallback, token-keyed result, linked,
     bound, idempotent, distinct-token-distinct-identity, guard); identity 13/13 / rebind 7/7 / recall 6/6 /
     soft_confirm 6/6 / memory 15/15 — no regression. ◐ in-game: confirm two same-name crew keep separate memory.
-  - **✅ DASHBOARD BINDING BADGE FIXED 2026-06-29 (was a FALSE ALARM, not a binding failure).** Ken's screenshot
+  - **✅ DASHBOARD BINDING BADGE FIXED 2026-06-29 (was a FALSE ALARM, not a binding failure).** A screenshot
     showed Daron Naser as `(unbound)`, but the bridge had him correctly bound (`persistent_key=bb:aic_1377253384_314064`,
     identity status `bound`). ROOT CAUSE: the dashboard's last column rendered `n.npc_id` (the SESSION-ONLY runtime
     component id) with a `(unbound)` fallback — it was never binding status, just a mislabeled runtime-id column that
@@ -2661,7 +2661,7 @@ becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), u
     RECONCILE finding: the per-ID card change was WRONG as built — `bind_blackboard_identity` CREATED a separate
     `bb:<token>` card (0 turns) instead of adopting the existing name card (all history), AND the guard refused to
     upgrade the name card from its synthetic `pid:` identity to the proven Blackboard token. Result: one real NPC →
-    two cards, history stranded, false "2 same-name collisions" warning. DECISION (Ken-confirmed, Option 1): **name
+    two cards, history stranded, false "2 same-name collisions" warning. DECISION (Option 1): **name
     card is canonical** (chat already reliably writes there; name+save is itself reload-stable), the Blackboard token
     is the **durable identity stamped on it** (supersedes synthetic pid → flips 🔒 bound), and we **merge** any stray
     token card back in. Reverts the bb-card chat keying. Same-name SPLIT deferred until a genuine collision (two
@@ -2682,7 +2682,7 @@ becomes the PRIMARY identity (runtime id = session-only, evidence = fallback), u
 
 **Why:** the NPC-identity investigation (#99/#102) PROVED X4 exposes no stable cross-reload identity for generic
 crew — runtime `raw` and save `<component id>` are the same volatile UniverseID in hex (Manda: 134465819→236456014
-across one reload), idcode empty. **Decision (Ken): do NOT downgrade richness — make the MOD the identity authority.**
+across one reload), idcode empty. **Decision: do NOT downgrade richness — make the MOD the identity authority.**
 X4 handles become evidence/session-routing only; NPCs are re-identified each session by deterministic evidence
 scoring. Full design: **[[../../../StarForge/wiki/x4-neural-link/npc-identity-layer-spec]]** (`%NOTES%\wiki\x4-neural-link\npc-identity-layer-spec.md`).
 
@@ -2772,7 +2772,7 @@ dashboard, player soft-confirm. **Keystone/risk:** re-keying facts/turns/relatio
   memory already persists), real consumer is I4's confidence-gated retrieval.
 - **Build order:** I0 → I2 → I3 → I5 (verifiable now) → I1 → **I8 (cleanup)** → I4 → I6 → I7 (need in-game accessor / player surface).
 
-## ★ CONVERSATION UX — choice-driven dialogue (Ken, 2026-06-28)
+## ★ CONVERSATION UX — choice-driven dialogue (2026-06-28)
 - **Chat wheel: instant presets + conversation-aware suggestions [#112]. ◐ code-done + Forge-validated; in-game pending.**
   First wheel shows instant presets (no '(thinking)' placeholder); LLM suggestions follow the conversation
   (generate_suggestions reads recent turns) and refresh each open. Validate in-game: /refreshmd → open wheel.
@@ -2849,7 +2849,7 @@ A long build session. In order:
    (routing); (c) Codex review #2 → finer `ARCH_SPECIALIZATIONS` (specific postings), proximity-ranked concerns
    (local sector first), `ARCH_REDIRECT` (concrete office), physical-beat default-on. Plus the card is now
    SURFACED on the dashboard NPC sheet (`renderPersonaCard`). New files: `bridge/persona.py`. Selftest all-pass.
-7. **Map-won't-open check (Ken 2026-06-26):** investigated the debuglog via the watcher → `status: clean`, 0
+7. **Map-won't-open check (2026-06-26):** investigated the debuglog via the watcher → `status: clean`, 0
    mod runtime errors, NO UI/menu/map/Lua-load errors from us; only benign heartbeat lines + a pcall-guarded
    `Component 0 does not exist any more` (despawned object mid-read). Our mod is NOT the cause — likely a vanilla
    UI state issue (F9 quickload clears it). (Optional polish: skip `Component 0` reads to quiet that benign line.)
@@ -2875,7 +2875,7 @@ Continuing from item 7, in order (all bridge-verified; in-game-proven items note
     DeadAir `find_ship_by_true_owner` + `create_order`; mobilize_fleet → real patrol order, raid_supply_line →
     real Attack order (debuglog: `[AIINF] order patrol/raid … ship=<real ship>`).
 14. **Economy read pipeline foundation (#46)** ✅ (raw `economy_stations` + rollup → faction shortages; 5/5).
-15. **ANTI-CHEAT arc (#44/#64) — Ken's dialogue cannot create resources** ✅ verified — removed ALL decision-triggered ware/
+15. **ANTI-CHEAT arc (#44/#64) — dialogue cannot create resources** ✅ verified — removed ALL decision-triggered ware/
     money writes (no `type:economy` emitters bridge-wide) AND the DB-causality fabrication (`record_loss`/
     `_econ_delta`/intensity off a decision); war phases now emit ONLY real orders+relations; `warphase_actuate_
     selftest` 10/10; guarded the dormant MD economy branch (`$act.$earned=='true'`). Anti-cheat ~95% closed.
@@ -2981,7 +2981,7 @@ validation (Forge diag where relevant · `:8713` selftest/endpoint + dashboard r
       CEILING: X4 exposes no reliable persistent per-crew id, and a composite (name+faction+role+ship/sector) is
       MORE unique but LESS stable (role/ship/sector change on transfer) — so true per-individual cross-session
       identity for generic crew is NOT achievable; name+faction is only a marginal collision-reduction over
-      name-only. RELIABLE memory tier = FACTION-level (already works by name=faction). DECISION (pending Ken):
+      name-only. RELIABLE memory tier = FACTION-level (already works by name=faction). DECISION (open):
       minimal Path C — key memory by name+faction, confidence-mark it, dashboard shows "name-key (imperfect)" not
       "(unbound)", optionally session-bind the runtime id for in-session targeting; DEFER all heavy machinery
       (runtime_bindings table, merge/split UI, collision workflow) — it can't overcome the missing stable id.
@@ -3041,10 +3041,10 @@ sector with stations → confirm the dashboard NPC roster gains those station ma
       person enumeration (only `$ship.commander` = a ship). So the throttled PIPELINE (round-robin clone of
       `SyncEconomy`, `find_station`/`GetContainedStationsByOwner`/`GetContainedObjectsByOwner`, the
       `index_npcs→/v1/npcs/index→dashboard` path) is PROVEN + ready, but the **person SOURCE** is blocked.
-      UNBLOCK needed (Ken or Codex): drop `scriptproperties.xml` (or `ui/addons/ego_detailmonitor/menu_map.lua` +
+      UNBLOCK needed (Codex): drop `scriptproperties.xml` (or `ui/addons/ego_detailmonitor/menu_map.lua` +
       the station/crew info menus) into a MOUNTED folder so the legal station/ship→person accessor can be grounded;
       THEN the census is a one-file wiring job. Do NOT guess more property names (2 already failed → stop-and-research).
-      **✅ ACCESSOR FOUND + CENSUS BUILT 2026-06-29 (Ken supplied the unpacked ego UI at `%WORKSPACE%\x4-unpacked`).**
+      **✅ ACCESSOR FOUND + CENSUS BUILT 2026-06-29 (from the unpacked ego UI at `%WORKSPACE%\x4-unpacked`).**
       Grounded the real accessor in the vanilla UI: a station's commanding person is **`GetComponentData(st,"tradenpc")`**
       (the manager) + **`"shiptrader"`** — NOT `manager`/`controlentity` (which is why the MD guesses came up empty);
       a ship's captain is `GetComponentData(ship,"pilot")`. Refs: `ego_detailmonitor/menu_map.lua:14440`,
@@ -3061,7 +3061,7 @@ sector with stations → confirm the dashboard NPC roster gains those station ma
       (and confirm `tradenpc` resolves for AI-faction stations — the thing the MD path couldn't reach). Lua syntax is
       debuglog-gated (no offline Lua linter — see the Forge tool-improvement). ◐ optional follow-ups: include crew
       skills in the payload; add ship-captain (`pilot`) tier; reconcile roster rows with the active-runtime layer.
-      **CATALOG-CONFIRMED 2026-06-29:** Ken supplied the full unpacked tree (`%WORKSPACE%\Games\X4 Foundations\Files\
+      **CATALOG-CONFIRMED 2026-06-29:** checked against the full unpacked tree (`%WORKSPACE%\Games\X4 Foundations\Files\
       unpacked\`, incl. `libraries/scriptproperties.xml`). Verified the accessors are legal `type="entity"` props:
       `tradenpc` (Trade control entity), `shiptrader`, `pilot`. Root-caused the old failures for good: `manager` is
       NOT a property; `controlentity` is only legal as `controlentity.default`/`{$controlpost}`, never bare. The
@@ -3069,8 +3069,8 @@ sector with stations → confirm the dashboard NPC roster gains those station ma
       **✅ IN-GAME CONFIRMED 2026-06-29 (Design: station managers dominate the roster).** The
       `tradenpc` census populates the roster without a chat. NEXT (Design: include other NPC roles): expand
       tiers — `controlposts.all` + `controlentity.{$post}` = operational NPCs (defence officers, ship captains);
-      `people/availablepeople.{$npctemplate}` = generic crew (LAZY per spec, don't dump). Scope TBD with Ken.
-      **✅ SHIP-CAPTAIN TIER ADDED 2026-06-29 (Ken chose "Operational NPCs").** `SyncNpcCensus` now does TWO passes
+      `people/availablepeople.{$npctemplate}` = generic crew (LAZY per spec, don't dump). Scope TBD.
+      **✅ SHIP-CAPTAIN TIER ADDED 2026-06-29 ("Operational NPCs").** `SyncNpcCensus` now does TWO passes
       per round-robin faction (dual cursor `_npcOff`/`_npcShipOff`, advance faction only when BOTH wrap): stations
       (tradenpc+shiptrader) AND **ship captains** of SIGNIFICANT ships — capitals (`ship_l`/`ship_xl`) + trade/mine/
       build purpose via `GetContainedObjectsByOwner`+`GetMacroClass` (reused from SyncFleets), captain =
@@ -3083,7 +3083,7 @@ sector with stations → confirm the dashboard NPC roster gains those station ma
       reader over `$station.controlposts.all` + `$station.controlentity.{$controlpost}` (both catalog-legal) — a
       small MD follow-up, not built (won't guess an FFI that vanilla doesn't use). ◐ perf note: SyncFleets +
       SyncNpcCensus now both iterate all faction objects each heavy tick — could share one enumeration later.
-      **✅ DEFENCE-OFFICER + ENGINEER READER BUILT 2026-06-29 (MD — the deferred piece; Ken supplied the syntax).**
+      **✅ DEFENCE-OFFICER + ENGINEER READER BUILT 2026-06-29 (MD — the deferred piece).**
       New MD library `Census_officers` in `ai_influence_worldsync.xml`: for current-sector stations
       (`find_station space="player.sector"`), reads `$st.controlentity.{controlpost.defence}` + `{controlpost.engineer}`
       (knownname-gated), faction via `$st.owner.id` (faction datatype `id` → matches the Lua census's "argon"), and
@@ -3178,7 +3178,7 @@ L=heavy in-game UI/gated. Each closes with named validation (`:8713` selftest/en
   `tone_reaction_selftest` **7/7** (threat/insult/warm/neutral + apply_reaction within caps); full suite green (beat
   7/7, comms_sender 9/9, memory 15/15, identity 13/13). Endpoint GET `/api/social/tone_selftest`. **◐ in-game:** see
   the standing/behaviour shift after a hostile vs warm conversation. **Follow-up:** extend tone→relation to
-  NPC↔NPC / faction-commander↔faction-commander generated dialogue (Ken's broader intent), not just player↔NPC.
+  NPC↔NPC / faction-commander↔faction-commander generated dialogue (the broader intent), not just player↔NPC.
 - **M3 — Per-NPC quirks + one-time backstory [S, observed, doc I]. ✅ DONE+VERIFIED 2026-06-27 (bridge/live).**
   Reconcile: the quirk/tone + archetype-specialization layer ALREADY existed (seeded per NPC key) — did NOT rebuild.
   Added the missing piece: a seeded one-time BACKSTORY (origin + formative event, `_ORIGINS`×`_FORMATIVE_EVENTS`,
@@ -3200,7 +3200,7 @@ L=heavy in-game UI/gated. Each closes with named validation (`:8713` selftest/en
   in-game pass; same proven surfacing as M5b-1).
 
 **Tier 2 — plan-next (heavier or one confirmation away):**
-- **M5 — NPC-initiated → openable chat [M, observed, doc B]. ◐ SPEC'D 2026-06-28 (Ken) — full spec:
+- **M5 — NPC-initiated → openable chat [M, observed, doc B]. ◐ SPEC'D 2026-06-28 — full spec:
   `%NOTES%\wiki\x4-neural-link\m5-npc-initiated-chat-spec.md`.** Decision: NPCs contact the player via X4's
   **native Messages system** (From:<NPC>), each message with a **Reply** button that opens the comm-link chat
   targeted at that NPC, with memory continuity. RECONCILED: chat-open works from name+faction with **no physical
@@ -3285,7 +3285,7 @@ use `sid` (Lua ID) for `GetComponentData`. **Verified:** static — file intact 
 edit confirmed, pattern identical to the in-file proven reader. **PENDING (honest ◐):** the in-game gate (errors
 stop + sector names resolve) and the DB-dashboard gate (sectors_sync posts real macro names, not "Unknown
 Sector") both require a UI/save reload to load the new Lua — NOT yet run (the live session was mid-walk; I did
-not force a save-reload of Ken's running game). Confirm at next reload: watcher `modRuntime.errorCount`→0 and the
+not force a save-reload of the running game). Confirm at next reload: watcher `modRuntime.errorCount`→0 and the
 bridge `/v1/sectors_sync` rows carry real sector macros.
 
 **UPDATE 2026-06-26 — SyncSectors VERIFIED in-game + a RESIDUAL found & fixed.** After an F9 quickload the
@@ -3296,13 +3296,13 @@ that was passed straight back into `GetComponentData(sc,"macro")` → same fault
 cached, fight-ships only). Same `ConvertStringToLuaID(ck)` fix applied to both deployed + staged copies; confirms
 on next reload. Harmless meanwhile (pcall-guarded; the sector key just falls back to numeric).
 
-### ✅ SPEC 1j — PLAYER-FACING VOICE: factions reach out to YOU unprompted (Ken 2026-06-26) — DONE + VERIFIED 3-GATE IN-GAME
+### ✅ SPEC 1j — PLAYER-FACING VOICE: factions reach out to YOU unprompted (2026-06-26) — DONE + VERIFIED 3-GATE IN-GAME
 **VERIFIED 2026-06-26 (all three gates):** (1) **Forge diagnostics** — `project/validate` on the comms cue:
 structuralErrors 0, unresolvedCueRefs 0, `comms_incoming` md↔lua binding RESOLVED (the 2 remaining crossFile
 errors are pre-existing + unrelated: `ai_influence.request` heuristic miss + the dynamic `"log_"..cat` control).
 (2) **Bridge/DB** — `/v1/player_comms/prove` → queue → `/v1/player_comms` drain returns real Player2-authored,
 grounded, player-addressed communiqués; `influence_step` hook runs clean (ok, reviewed 3, no break). (3)
-**IN-GAME** — after an F9 quickload (Ken: F9 reloads), two forced communiqués surfaced in the **Alerts** logbook
+**IN-GAME** — after an F9 quickload (F9 reloads), two forced communiqués surfaced in the **Alerts** logbook
 tab, **no `[TEST]` prefix**, faction-titled, full body: "GODREALM OF THE PARANID WARNING — Your trade routes will
 be sealed; no methane, ice, ore, silicon, helium, or allographyne will pass your stations. Defy this embargo and
 you invite the full fury of the Godrealm upon your fleet." and "TELADI COMPANY WARNING — Your continued
@@ -3313,7 +3313,7 @@ Build details below.
 ### (build notes) SPEC 1j — PLAYER-FACING VOICE
 Closes blueprint goal #8 / §5.6 (the felt "alive galaxy"): today the autonomous loop only surfaces AMBIENT
 news (logbook tab + 3s toast, `[TEST]`-marked) and `/v1/updates_pool` is never driven — factions never
-*reach out to the player*. **Scope (Ken-confirmed 2026-06-26):** TIERED — a **prominent incoming comms
+*reach out to the player*. **Scope (2026-06-26):** TIERED — a **prominent incoming comms
 message** (faction "transmits" to you; titled communiqué you open + read, §5.6 "ARGON STRATEGIC ALERT" style)
 for player-relevant crises, **keeping** the existing ambient news for everything else. **Triggers (all three):**
 (1) war/embargo/alliance involving a faction that owns/contests a sector the player is active in; (2) a faction's
@@ -3405,7 +3405,7 @@ prompt. RoleRAG's measured win comes from **per-entity, per-query** boundary han
   paper's anti-hallucination mechanism works on live state. **◐ remaining gate:** in-game NPC chat — type an
   out-of-scope reference to a station NPC and confirm it refuses in-character (a 10-second spot-check; the
   exact instruction injected is already verified, so this confirms LLM obedience, not the pipeline).
-- **HARDENING via Ken's bleeding-edge test (2026-06-26).** "Star Wars"/"Earth" is a softball — the base model
+- **HARDENING via a bleeding-edge test (2026-06-26).** "Star Wars"/"Earth" is a softball — the base model
   refuses it unaided. The real discriminator is a galaxy-PLAUSIBLE fake. Tested *"Where do the Yaki stand
   against the Vortyx Collective, and would you buy Veldspar ore?"* → first pass LEAKED: only `Yaki` caught;
   `Vortyx Collective` (fake faction) AND `Veldspar ore` (EVE Online ore) both classified in-scope. Root cause:
@@ -3414,7 +3414,7 @@ prompt. RoleRAG's measured win comes from **per-entity, per-query** boundary han
   entity (`_FACTION_LIKE_TYPES`) that resolves to nothing in our complete roster is forced out-of-scope
   regardless of the model. Re-test: `Vortyx Collective` → **out_of_scope** ✓, `Yaki` → specific ✓. **Honest
   remaining leak (then closed, below):** `Veldspar` passed because wares weren't an enumerated set yet.
-- **WARE CATALOG from the game's own encyclopedia data (Ken's idea, 2026-06-26) — closes the ware leak.**
+- **WARE CATALOG from the game's own encyclopedia data (2026-06-26) — closes the ware leak.**
   The in-game encyclopedia is a rendered view of `libraries/*.xml`; we already harvest `libraries/factions.xml`
   via `catdat`, so we extended the SAME mechanism: new `lore.parse_wares` + `router.wares_harvest`
   (`POST /v1/wares_harvest`) extract `libraries/wares.xml`, resolve names through the `t/` language DB, and
@@ -3430,7 +3430,7 @@ prompt. RoleRAG's measured win comes from **per-entity, per-query** boundary han
   with a real category word ("Veldspar **ore**") can resolve to the real ware "Ore" and slip — bare "Veldspar"
   is caught. (c) ships/sectors are the same pattern, not yet harvested. Canon ware seed persists in SQLite
   (seed-once like factions; could be folded into a boot ensure-canon step).
-- **ZERO-FRICTION on-load canon build (Ken, ship requirement, 2026-06-26).** A published mod can't ask players
+- **ZERO-FRICTION on-load canon build (ship requirement, 2026-06-26).** A published mod can't ask players
   to run a harvest script, so canon must build itself. Done: `router.ensure_canon()` runs on bridge boot (daemon
   thread in `__init__`, never blocks serving), idempotent + version-stamped (`CANON_VERSION`) so it's a cheap
   no-op once built; and `catdat.resolve_game_path` now **derives the install root from the bridge's OWN
@@ -3489,7 +3489,7 @@ prompts**. Six fixes (priority order), all in the news path (`router._decision_n
 (logbook reads varied, clean display names, titled/odd-name-free spokesperson, no `[TEST]`). Bridge-side =
 edited normally + auto-reload.
 
-## ★★★ SPEC 2 — BANNERLORD-GRADE PER-NPC SITUATED ROLEPLAY (Ken + Codex, 2026-06-26) — THE NEW BAR, 3 SEGMENTS
+## ★★★ SPEC 2 — BANNERLORD-GRADE PER-NPC SITUATED ROLEPLAY (Codex, 2026-06-26) — THE NEW BAR, 3 SEGMENTS
 The bar is no longer improve faction bulletins — it's **every NPC is situated**: speaks from a role, within an
 authority, from live situation + memory. Codex's blunt diagnosis: we're "faction-level political AI with NPC
 chat access"; the missing piece is **per-NPC role cards + authority boundaries** (RoleRAG alone isn't it).
@@ -3509,11 +3509,11 @@ genuine player↔NPC turn (not news/comms/reaction authoring) the context now LE
 - None fabricated authority; each answered from its role with a physical beat + situation + limit + next step
   (the Bannerlord 4-part pattern). Cards are grounded in live state (High Command's concerns = the real
   Kha'ak/Xenon wars + heavy losses). **No reload needed** — bridge-side, so the next in-game NPC chat already
-  uses it. **Dashboard (Ken 2026-06-26):** the card is now SURFACED on the NPC sheet — `dashboard/app.js`
+  uses it. **Dashboard (2026-06-26):** the card is now SURFACED on the NPC sheet — `dashboard/app.js`
   `renderPersonaCard()` fetches `/v1/persona/card` for the selected NPC and renders archetype + authority +
   temperament + concerns + knows + can/cannot, consolidated under her stats (verified: Manda Smitt →
   Service Crew / authority low / can/cannot). So the persona we inject into chat is now inspectable per-NPC.
-- **2ND-PASS AUDIT vs the Codex doc (Ken 2026-06-26) — 2 real gaps found + closed.** Codex's required NPC-prompt
+- **2ND-PASS AUDIT vs the Codex doc (2026-06-26) — 2 real gaps found + closed.** Codex's required NPC-prompt
   fields are seven: who/role/knowledge/**WANT**/authorize/forbidden/**CONSEQUENCE**. The first card had identity,
   role, knowledge, can/cannot — but no **wants (motivation)** and no **consequence routing** (also one of the 4
   pillars). Added `ARCH_DRIVE` + `ARCH_CONSEQUENCE` per archetype → card now carries `wants` (archetype drive +
@@ -3638,7 +3638,7 @@ flirtation→confession_pending→courting→partners→strained→exes→grievi
 card for NPC A's identity). `run_social_selftest` + `/v1/social/*` endpoints. Acceptance: NPC A speaks about NPC
 B colored by their real edge; the edge moves only when an event fires, never from chat alone.
 
-## ★★★ SPEC 3 — FROM "AI COMMENTS ON THE GALAXY" → "AI OFFERS CONCRETE, STATE-BACKED GAMEPLAY" (Codex + Ken, 2026-06-26)
+## ★★★ SPEC 3 — FROM "AI COMMENTS ON THE GALAXY" → "AI OFFERS CONCRETE, STATE-BACKED GAMEPLAY" (Codex, 2026-06-26)
 ### ✅ BUILT 2026-06-26 — event hierarchy (3.1) + war-state phases (3.2)
 - **3.1 Event priority hierarchy** — new `bridge/gates.py` (`EventGate` · `ACTION_TIER` · `TIER_POLICY` ·
   `run_gates_selftest` 9/9). Wired into `influence_step`: every decision is classified into a TIER and passes
@@ -3669,9 +3669,9 @@ B colored by their real edge; the edge moves only when an event fires, never fro
     real fleet/job/economy mutation. True actuation (bridge-side war_losses/piracy/economy deltas the loop reads
     back, and/or in-game MD/Lua fleet/job spawns) is the next bounded decision. Not claimed as done.
 
-### ▶ SPEC 3.3-B2 — WAR-PHASE ECONOMY ACTUATION (Ken chose persist economic consequences, 2026-06-26)
+### ▶ SPEC 3.3-B2 — WAR-PHASE ECONOMY ACTUATION (persisted economic consequences, 2026-06-26)
 First real NON-relation in-game effect: a war phase makes a LASTING change to a faction's economy.
-- **Grounded in real X4 + the DeadAir mods** (Ken's resources): DeadAir Scripts' **"Fill"** feature does exactly
+- **Grounded in real X4 + the DeadAir mods** (reference resources): DeadAir Scripts' **"Fill"** feature does exactly
   this ("Adds or removes cargo from Trade Stations, Shipyards, and Wharves"). The **Economy Update spec** (Codex,
   uploaded) says to use OMNISCIENT, non-fog-of-war queries — so the MD uses `find_station_by_true_owner faction=`
   (not the player-known `find_station owner=`). All schema-confirmed via the Forge `/api/schema/library`.
@@ -3683,7 +3683,7 @@ First real NON-relation in-game effect: a war phase makes a LASTING change to a 
   amount:8000, op:add}`; `demand_reparations` → `{...target, amount:5000, op:remove}`. Rides the same actions pipe
   as the relation dispatch.
 - **Lua** (`aic_uix.lua`): forwards `ware`/`amount`/`op` in the fresh action table.
-- ✅ **VALIDATED IN-GAME (2026-06-26).** After Ken's reload, a `request_supplies` prove (argon) ran end-to-end —
+- ✅ **VALIDATED IN-GAME (2026-06-26).** After a reload, a `request_supplies` prove (argon) ran end-to-end —
   debuglog: `md.ai_influence_contract.On_action: [AIINF] economy add 8000 energycells @ argon`. That line fires
   INSIDE the `do_if $estation` block, so `find_station_by_true_owner(argon)` matched a station and `add_wares`
   executed. A war phase now makes a REAL, LASTING economy change in the live game. (Read via the Forge's
@@ -3697,7 +3697,7 @@ First real NON-relation in-game effect: a war phase makes a LASTING change to a 
   the uploaded "Economy Update" spec.
 
 #### ✅ SPEC 3.3-B RE-SCOPED + CLOSED honestly (Design, 2026-06-26): limit operations to existing assets
-Ken's design rule: **NO ship-spawning — the AI reasons and acts over what factions ACTUALLY own.** This both
+Design rule: **NO ship-spawning — the AI reasons and acts over what factions ACTUALLY own.** This both
 removes the riskiest work and matches DeadAir: its Dynamic War changes *relations*, and its fleets are built by
 the game's own JOB system at real shipyards, never raw-spawned. So B's actuation is **relations + economy over
 real assets**, and "fleets" = the AI REASONING over a faction's real military (the read pipeline), not puppeting
@@ -3713,7 +3713,7 @@ Phase effects, all in-game-PROVEN over real assets (debuglog `On_action: [AIINF]
 All economy effects use `find_station_by_true_owner` (omniscient, DeadAir pattern) + `add_wares`/`remove_wares`,
 Forge-schema-validated. **No assets invented. Task #44 ✅ under the corrected scope.**
 
-##### EACH effect now INDEPENDENTLY debuglog-proven (Ken caught a premature close-by-inference, 2026-06-26):
+##### EACH effect now INDEPENDENTLY debuglog-proven (after a premature close-by-inference, 2026-06-26):
 - `request_supplies` → `[AIINF] economy add 8000 energycells @ argon` ✅
 - `raid_supply_line` → `[AIINF] economy remove 6000 energycells @ teladi` ✅
 - `demand_reparations` → `[AIINF] economy remove 5000 energycells @ argon` ✅
@@ -3749,11 +3749,11 @@ ships, `match primarypurpose="purpose.fight"`, checkoperational, masstraffic=fal
 (primarytarget, pursuetargets, allowothertargets) for kind=raid; front = the target's station via
 `find_station_by_true_owner`. **Forge `project/validate`: schema-VALID** (only the single-file `missing_content_xml`
 artifact; the new military-order elements pass md.xsd). Branch is inert until the bridge dispatches `type:'order'`
-(task #52/#53). Ship path: faithful Forge fs/write deploy (Ken's call); graph-compile faithfulness deferred to #61.
+(task #52/#53). Ship path: faithful Forge fs/write deploy; graph-compile faithfulness deferred to #61.
 
 ### ✅ ORDER-PRIMITIVE #3 (task #51) — a real existing ship took a real order IN-GAME (2026-06-26)
 The native-execution bridge under all war ops + contracts, PROVEN. New bridge `POST /v1/order/prove` queues
-`{type:'order', faction, target, kind}`; Lua forwards `kind`; On_action's order branch runs. After Ken's reload,
+`{type:'order', faction, target, kind}`; Lua forwards `kind`; On_action's order branch runs. After a reload,
 `order_prove(argon vs khaak, kind=patrol)` → debuglog:
 `md.ai_influence_contract.On_action: [AIINF] order patrol argon vs khaak ship=ARG Police Quasar Vanguard`.
 The line fires AFTER `create_order`, inside the `$oships.count gt 0 and $ofront` guard — so `find_ship_by_true_owner`
@@ -3776,12 +3776,12 @@ queue all; fixed the return to surface `dispatches` not just `dispatch`). raid n
   `Attack` order vs the Kha'ak (create_order id='Attack').
 - `[AIINF] economy remove 6000 energycells @ khaak` — supply disruption at a Kha'ak station.
 Both over real owned assets, no spawning. **Codex #4 military third now real for BOTH mobilize + raid — the gap
-Ken flagged (phase B remains incomplete) is CLOSED in-game.** Remaining war phases are economy/relation (done). Future
+noted earlier (phase B incomplete) is CLOSED in-game.** Remaining war phases are economy/relation (done). Future
 polish: tighter military ship filter (purpose.fight still catches police/recon), ship-slice cap, sector-aware
 raid targeting.
 
-### ✅ ANTI-CHEAT: words≠resources — removed ALL magic ware-writes from war phases (Ken, 2026-06-26)
-Ken's principle: a faction's DECISION/intent must never mint or skim in-game resources — otherwise the player can
+### ✅ ANTI-CHEAT: words≠resources — removed ALL magic ware-writes from war phases (2026-06-26)
+Principle: a faction's DECISION/intent must never mint or skim in-game resources — otherwise the player can
 social-engineer the AIs into handing over (or destroying) wares they never earned/lost = a roundabout cheat menu.
 This condemned EVERY decision-triggered `add_wares`/`remove_wares` I'd built (request_supplies/fortify = free
 resources; demand_reparations/raid/privateer = unearned skim). Removed all of them. What stays legitimate:
@@ -3804,7 +3804,7 @@ resources; demand_reparations/raid/privateer = unearned skim). Removed all of th
   behind the diplomacy validators (#58).
 
 ### ✅ EVENT-GROUNDED CONFLICT LEDGER #1 (keystone, task #62) — bridge built + 7/7 (2026-06-26)
-Codex/Ken keystone: stop treating relation hostility as proof of combat; derive everything from REAL located
+Codex keystone: stop treating relation hostility as proof of combat; derive everything from REAL located
 hostile actions. Bridge built (headless, deterministic):
 - **`hostile_events` table** (attacker, victim, sector, object_id/name, event_kind, magnitude, source, ts,
   linked_order_id) — the source of truth for who-hit-whom-WHERE. `add_hostile_event` / `list_hostile_events`.
@@ -3858,7 +3858,7 @@ already done (#62).
     ingest "Argon Federation"/"Teladi Company" → derived conflict `argon` vs `teladi`, sector "Grand Exchange".
   - **Runtime fix #1 (1st reload):** nested the event cues inside `State` (was a race). Still errored.
   - **Runtime fix #2 (2nd reload, watcher caught State/On_killed/On_destroyed ✗) — grounded in DeadAir + schema
-    (Ken):** the group still resolved null because I used the FULL md-path on `create_group` and `parent.$Watched`
+    check):** the group still resolved null because I used the FULL md-path on `create_group` and `parent.$Watched`
     in conditions. DeadAir's proven pattern (`InfPatrolDestroyedListener`) creates the group with a BARE
     `groupname="$Watched"` and the nested listener references it BARE `group="$Watched"` (child inherits parent's
     namespace). Fixed to match. Re-Forge-validated (schema-valid). Needs another reload.
@@ -3881,11 +3881,11 @@ Closes the loop: a captured loss now names the SPECIFIC raid order that caused i
   concat). (2) Bridge logic (standalone replica of the derivation, live process not yet restarted): **5/5** —
   `loss_linked_to_raid_order`, `unlinked_event_carries_no_order`, `single_dedup_order_not_two`,
   `losses_still_attributed`, `intensity_still_rolling`. Selftest `hostile_ledger_selftest` extended with the same
-  two assertions. (3) **In-game PENDING** — needs: Ken reload (MD+Lua, already on disk at the live ext dir) +
+  two assertions. (3) **In-game PENDING** — needs: a reload (MD+Lua, already on disk at the live ext dir) +
   bridge restart (picks up memory.py/router.py) → issue a raid → the tagged ship kills/dies → a located
   `hostile_events` row carrying `linked_order_id`, surfaced in the conflict's `orders[]`.
 
-### ▶ ECONOMY UPDATE READ PIPELINE — foundation built (Ken's "Economy Update" spec + DeadAir Eco, 2026-06-26)
+### ▶ ECONOMY UPDATE READ PIPELINE — foundation built (the "Economy Update" spec + DeadAir Eco, 2026-06-26)
 Turns the AI from "roleplay over remembered events" into "roleplay over the actual X4 economy" (spec's words).
 Build-order step 1-3 (bridge side) DONE + tested:
 - **Raw table** `economy_stations` (omniscient per-station capture: faction/sector/type/workforce/products/needs/
@@ -3943,10 +3943,10 @@ else — no prose, no panel, no contracts, no writes back to the game.
 - **Risks / fallbacks:** (a) MD may not cheaply expose `products`/`storage` per station → fallback to `needs[]`
   (already proven readable) + `products[]`, defer `storage`. (b) full-universe enumeration is expensive → the
   per-tick cap + round-robin bounds it. (c) `station_type` may need a small classification map.
-- **References (Ken, 2026-06-26):** DeadAir source at `%PROJECTS%\Mods\X4Mods\deadair_scripts` and
+- **References (2026-06-26):** DeadAir source at `%PROJECTS%\Mods\X4Mods\deadair_scripts` and
   `…\deadairdynamicwars` — ground the station read recipe (and the deferred storage/workforce/budget reads) against
   these before authoring; `deadairdynamicwars` is also the #57-58 diplomacy-eligibility reference.
-- **DeadAir cross-check (2026-06-26, Ken's refs):** `deadair_scripts/md/factionlogic_economy.xml` is a
+- **DeadAir cross-check (2026-06-26, reference mods):** `deadair_scripts/md/factionlogic_economy.xml` is a
   build-station patch (not a trade read) → confirms the Lua-FFI layer is correct for #54. The DEFERRED storage read
   IS available and DeadAir's "Fill" (`deadairdynamicuniverse.xml:~3905`) shows the exact path + a BETTER severity
   formula: `$station.cargo.{ware}.count` / `.target` / `.cargo.list` → severity = `1 − count/target` (how far below
@@ -3971,7 +3971,7 @@ else — no prose, no panel, no contracts, no writes back to the game.
 #### ▶ SPEC #55 (SCOPED 2026-06-26) — economy meaning-layer prose (UPGRADE, not greenfield)
 `build_faction_briefing` ALREADY phrases economy (memory.py ~1225-1241), but with #54's now-REAL data it has 3
 defects: (a) prints RAW ware ids (`foodrations` not "Food Rations"); (b) always says "critically short" ignoring
-the real severity float (0.917 vs 0.30); (c) leaks a raw "dependency X/100" number. Per Ken's rule (English, deny
+the real severity float (0.917 vs 0.30); (c) leaks a raw "dependency X/100" number. Per the rule (English, deny
 the LLM raw numbers — same discipline as `_humanize_math`/`_qualify_prose`), upgrade the prose. **Bridge-only.**
 - **Build:** (1) `_ware_label(ware_id)` — cached map from canon lore `list_lore(CANON_SAVE,"ware")` (#34 catalog),
   fallback raw id. (2) `_shortage_phrase(sev)` bands: ≥0.7 "critically short on", 0.4-0.7 "running low on", <0.4
@@ -4009,7 +4009,7 @@ The "Economy — meaning" panel already rendered the aggregate, but with raw war
   per-faction station counts (argon **153**, antigone 95, alliance 3), and caption **"1251 stations captured ·
   12 factions"** — the #54 round-robin has fully converged across all 12 factions. Forge = N/A (dashboard+bridge).
 - **NOTE (workflow):** the bridge appears to **hot-reload .py on change** — #54/#55/#56 bridge edits all went live
-  without a manual restart (only the mod's Lua needed Ken's in-game reload). Treat bridge edits as live-on-save.
+  without a manual restart (only the mod's Lua needed an in-game reload). Treat bridge edits as live-on-save.
   - **Step 1 (research) ✅** — primitives proven, storage/workforce cleanly deferred, money→#63.
   - **Step 2 (build) ✅ authored:**
     - **Lua** `SyncEconomy` (aic_uix.lua) REWRITTEN: round-robin ONE faction + a 60-station slice per call
@@ -4030,7 +4030,7 @@ The "Economy — meaning" panel already rendered the aggregate, but with raw war
     `economy_stations` rows>0 + `economy_rollup_selftest` 6/6 live + Economy panel shows real shortages.
 
 #### ▶ SPEC #57 ✅ DONE (2026-06-26) — faction war/peace eligibility pattern EXTRACTED from DeadAir
-The dashboard has NO eligibility data (gap audit). Fully grounded against Ken's `deadairdynamicwars` ref
+The dashboard has NO eligibility data (gap audit). Fully grounded against the `deadairdynamicwars` ref
 (`dynamicwar.xml` + `dynamicwardiplomacy.xml`). **The pattern (verbatim from the source):**
 - **`$ExcludedFactions` (the core artifact, `dynamicwar.xml:273` / `:989`):**
   `[civilian, criminal, khaak, player, smuggler, visitor, xenon]` — these are NEVER subject to dynamic war/peace.
@@ -4226,7 +4226,7 @@ The G-generators (G1 patrol, G5 agreements) were on-demand endpoints; nothing in
   influence_step call is guarded (can't break the loop). Live enqueue uses the player_comms pattern already
   validated by #60/G1. Forge = N/A.
 
-### ▶ GAMEPLAY CHANGES DOC — reconciled build plan (Ken's uploaded doc, 2026-06-26)
+### ▶ GAMEPLAY CHANGES DOC — reconciled build plan (design doc, 2026-06-26)
 **RECONCILE (most of the doc is ALREADY built):** war-state phases ✅(#41/43/44), event priority hierarchy
 ✅(#40), local-assignment-facts ✅(#42), live economy→shortages ✅(#54-56), economy contracts ✅(#60),
 Kha'ak/Xenon excluded from normal war ✅(#58), world-event clustering into arcs ✅(Narrator #38), agreements
@@ -4346,12 +4346,12 @@ The #39 graph existed but wasn't in the prompt (Codex: "the gap is whether each 
   top-ties summary is the robust core, shipped now.
 
 ### ▶ SPEC 2c / #39 — NPC↔NPC social relationship graph (✅ DONE bridge foundation, 2026-06-26)
-**Intent (Ken's uploaded docs — "Bannerlord Feature Translation §3" + "Codex_Feedback2 §relationships"):** a
+**Intent (design docs — "Bannerlord Feature Translation §3" + "Codex_Feedback2 §relationships"):** a
 FIRST-CLASS NPC social graph, EXPLICITLY separate from faction diplomacy ("faction = political; NPC =
 social/emotional; don't overload one table"). Emotional SCORES + narrative STATUS + EVIDENCE; **changes come ONLY
 from social EVENTS, never faction projection or LLM whim**; romance is a PROGRESSION, not a boolean; §7 restraint
 (not universal romance).
-- **⚠ COURSE-CORRECTION (Ken caught it):** my first cut projected faction relations onto NPCs
+- **⚠ COURSE-CORRECTION:** my first cut projected faction relations onto NPCs
   (`seed_social_from_world`: same-faction→colleague, factions-at-war→rivalry) + a thin `affinity`/`romantic`
   schema. That was faction relationships in NPC clothing — the exact anti-pattern the docs warn against. Rebuilt
   to the spec before closing.
@@ -4468,8 +4468,8 @@ Implemented the decouple exactly as Codex/Claude specified:
   → write-back. Keystone fix (#45) ✅ AND B-1 in-game ✅. (News/article surfacing that was "pending reload" is now
   flowing live too — Scale Plate / Paranid war bulletins seen on the News tab.)
 
-### ✅ IMMERSION: CONVERT sim-math to English in player-facing prose (Ken, 2026-06-26)
-Ken's first ask was omit the numeric value; his correction was sharper: **don't just delete the number —
+### ✅ IMMERSION: CONVERT sim-math to English in player-facing prose (2026-06-26)
+Omitting the numeric value is not enough: **don't just delete the number —
 translate it.** "100% intensity" should read as *fighting at a fever pitch*; "-0.96 relations" as *sworn
 enemies*. Fix in `router.py`: `_humanize_math` maps conflict-intensity % → a fighting descriptor (≥85% "a fever
 pitch" · ≥55% "full fury" · ≥30% "a steady boil" · else "a low simmer") and any relation/war-score value → a
@@ -4481,8 +4481,8 @@ a prompt rule telling the LLM to describe qualitatively. **Verified** 6/6 on the
 conflict running at a fever pitch."; "The Boron, now open rivals, remain wary…"; no false positives on number-free
 prose. Two live bulletins came back clean. Bridge-only (hot-reload) → new bulletins read in English immediately.
 
-### ✅ IMMERSION pt.2: push the prose onto the LLM, demote the map to a net (Ken, 2026-06-26)
-Ken caught that the band→phrase map (high intensity) was hard-coded, so leaks read canned. Two changes so the
+### ✅ IMMERSION pt.2: push the prose onto the LLM, demote the map to a net (2026-06-26)
+The band→phrase map (high intensity) was hard-coded, so leaks read canned. Two changes so the
 LLM owns the description and the map almost never fires:
 1. **Pools, not single phrases** — each `_humanize_math` band now draws a RANDOM variant (≥85% intensity →
    high intensity / "its bloody peak" / "a savage boil" / "white-hot fury"; ≤-0.85 relations → "sworn enemies" /
@@ -4520,7 +4520,7 @@ condensation.** Codex's BLUNT PRIORITY ORDER (this is the recommended build orde
 8. **Memory FACT promotion** — 860 turns but ~4 facts; promote durable commitments (promised a patrol, refused
    aid, negotiated a corridor, insulted a faction) into facts (Codex's recurring note).
 
-### SPEC 3-PRIORITY — EVENT PRIORITY HIERARCHY (Ken, 2026-06-26) — likely build FIRST under SPEC 3
+### SPEC 3-PRIORITY — EVENT PRIORITY HIERARCHY (2026-06-26) — likely build FIRST under SPEC 3
 Today everything refreshes on a flat 15s tick (a "polling demo"). Make **15s a HEARTBEAT, not a content-
 generation interval.** Each tick: check queues, decay pressures, process 1-2 items — and an event only FIRES
 when it passes gates: **importance high enough · cooldown expired · state actually changed · new evidence
@@ -4540,8 +4540,8 @@ This roadmap supersedes the old assumption that `x4_ai_influence` is the foundat
 
 ---
 
-## ★★★ REALITY CHECK — the BRAIN is deep, the PLAYER-FACING layer is thin (Ken, 2026-06-25) — TOP PRIORITY
-Ken's observation, and it's correct: the database fills, the LLM reasons, but **in the actual game there is ~zero
+## ★★★ REALITY CHECK — the BRAIN is deep, the PLAYER-FACING layer is thin (2026-06-25) — TOP PRIORITY
+Observed: the database fills, the LLM reasons, but **in the actual game there is ~zero
 player-facing feedback.** Honest diagnosis — TWO gaps, not a setting:
 1. **No HANDS (actuation).** The autonomous loop applies decisions to the SHADOW world model (our DB) only — it
    does NOT mutate real X4 relations/fleets/economy. The ONLY real-game mutation ever proven is the chat-driven
@@ -4774,7 +4774,7 @@ That's the honest, inherent limit. (A deeper in-game stable-key fix for unexplor
 later but not needed for the experience.)
 
 ### SPEC 1b — Incremental ("trickle") ingestion + full NPC/crew tracking (NEW, major) ◐ PLANNED
-**Problem (Ken, 2026-06-25):** every heartbeat the mod takes a FULL galaxy snapshot (all ships/sectors/
+**Problem (2026-06-25):** every heartbeat the mod takes a FULL galaxy snapshot (all ships/sectors/
 stations) and POSTs it at once → spikes the in-game frame AND the DB ingest. It should behave like a game's
 load bar / Obsidian's indexer: spread the work over many ticks (amortized), NEAREST-to-player first,
 expanding outward. Close two gaps at the same time: (1) NPCs aren't in the DB at all (only conversation-time
@@ -4813,11 +4813,11 @@ K until just below the comfort line. The whole point: no single tick spikes.
   panel; validate player's current-sector NPCs appear immediately, roster grows outward.
 - **Phase D = staleness/eviction + tuning.**
 
-**Open decisions:** (a) ambition — ALL NPCs galaxy-wide (big rolling table, eviction essential — Ken's stated
+**Open decisions:** (a) ambition — ALL NPCs galaxy-wide (big rolling table, eviction essential — the stated
 intent) vs. only crew within N tiers of the player (bounded). (b) Phase B REPLACES the all-at-once census vs.
-runs alongside (Ken's concern implies replace).
+runs alongside (replace is implied).
 
-**★ REFRAME (Ken, 2026-06-25) — this is an EVENT/MEMORY engine, not a live census.** The DELIVERABLE is the
+**★ REFRAME (2026-06-25) — this is an EVENT/MEMORY engine, not a live census.** The DELIVERABLE is the
 experience: NPCs remembering "the battle of {sector} where {faction} lost {N} ships and {crew} crew," those
 memories driving attitudes → economy + politics. **If we can't deliver that, the mod doesn't work.** The live
 roster is only substrate. This sharpens the design and resolves the earlier spike-vs-diff tension:
@@ -4832,7 +4832,7 @@ roster is only substrate. This sharpens the design and resolves the earlier spik
   {killer}." The event attaches to who'd know (loser, allies, killer, NPCs in-sector) and rides the bridge's
   EXISTING A/B/C/D memory decay (raw → condensed fact → rolling summary → forget) — history stays bounded by
   CONDENSING, not deletion. NPCs aboard a destroyed ship → marked lost, persist only as memory. (Exactly
-  Ken's retain the former ship as a memory until consolidation)
+  retain the former ship as a memory until consolidation)
 - **Battle aggregation:** many losses in one sector/short window = ONE "battle of {sector}" memory, not 50
   facts — matches how a war is recalled, avoids memory spam.
 - **Drives the world:** a loss → resentment toward the killer (relationship adjust) + economic stress (lost
@@ -4884,7 +4884,7 @@ seeds mutual resentment on a NEW war (+15; trust stays game-owned). `build_situa
 the faction REPRESENTATIVE + the strongest lingering grudge (resentment ≥ 25). **Honest scope:** only
 attributable sources grudge (contests, wars); a fleet-delta loss has no attacker so it stays a mood/pressure
 signal. Resentment decay deferred (grudges currently persist — a later pass can bleed them).
-**Validated 3 ways (per Ken's required tools):** (a) **Forge ecosystem** `project/validate` 0-err/0-warn;
+**Validated 3 ways (with the required tools):** (a) **Forge ecosystem** `project/validate` 0-err/0-warn;
 (b) **DB dashboard** — synthetic war+contest 15→27, and REAL save argon→xenon=12 from real contested sectors
 (in-game-driven); (c) **in-game via the grounded LLM demo** — briefing shows "...representative, Melissa
 Mettel" + "lasting grudge against Zyarth Patriarchy (resentment 60)", and Captain Voss's in-character replies
@@ -4922,7 +4922,7 @@ posts a news entry — closing read→remember→decide→inject→read.
 
 (original planning notes below)
 ### SPEC 1c (plan) — HOOK the game's OWN tracking (logbook events + faction data)
-**Discovery (Ken, 2026-06-25, screenshots):** X4 already tracks the exact stuff we want, structured + filtered:
+**Discovery (2026-06-25, screenshots):** X4 already tracks the exact stuff we want, structured + filtered:
 the **logbook/news** ("Xenon station in Hatikvah's Choice I was destroyed", "Terran Protectorate mounting
 defence", wars, construction) and the **faction menu** (HQ, **faction representative** = a named NPC, known
 sectors, licence/reputation tiers, relations). Don't rebuild detectors we can read.
@@ -4960,7 +4960,7 @@ events) but it does NOT replace the substrate polling; it complements it. Dedup 
   on top of the logbook headlines, not the foundation. Gated by its kill-tests.
 
 ### SPEC 1d — INJECTION / actuation: the LLM-driven parallel influence loop (the WRITE half) ◐ PLANNED
-**Intent (Ken, 2026-06-25):** the read side senses the world; this is the symmetric WRITE side — the LLM
+**Intent (2026-06-25):** the read side senses the world; this is the symmetric WRITE side — the LLM
 DRIVES faction behaviour and INJECTS decisions back into the live game, in PARALLEL with X4's own sim. This
 closes the loop: **read → remember → decide → inject → (becomes new events to) read.** Without it the AIs only
 *observe*; with it they *act*, and the world becomes genuinely AI-driven.
@@ -4997,7 +4997,7 @@ state change; the LLM never mutates game state directly. LLM = orchestration (fl
 Python/MD = execution (consistency). Bound every verb's magnitude + a per-faction cooldown so the world can't
 thrash.
 
-**★ NO PLAYER APPROVAL (Ken 2026-06-25):** autonomous faction decisions apply ON THEIR OWN — there is NO
+**★ NO PLAYER APPROVAL (2026-06-25):** autonomous faction decisions apply ON THEIR OWN — there is NO
 player-confirmation gate. A confirmation prompt breaks the living-universe illusion (friction between the
 universe and the player). The deterministic validator still gates legality/bounds/cooldown, but the player is
 a PARTICIPANT who reacts, not an approver. Applies to faction-vs-player too (a faction can turn on you
@@ -5033,7 +5033,7 @@ appears in-game (logbook entry + toast).
 in-game mod** (the mod pulled the decisions on its heartbeat and ran the write loop = `AddPlayerLogEntry` +
 `showNotification`). `influence_prove` HTTP-verified (returns grudge-driven news + incident). The write path
 itself is proven (the same `AddPlayerLogEntry` produced the visible "[AI TEST] WAR" logbook entries).
-**★ ROOT CAUSE FOUND (2026-06-25, confirmed in-game by Ken's logbook screenshots):** **`C.AddPlayerLogEntry`
+**★ ROOT CAUSE FOUND (2026-06-25, confirmed in-game by logbook screenshots):** **`C.AddPlayerLogEntry`
 and `Helper.showNotification` called from the mod's LUA do NOTHING** — not from the async djfhe `:send`
 callback, not from the MD-raised heartbeat handler (`SyncRelations`). Only **MD-ACTION context renders UI**.
 Proof: the logbook shows the "[AI TEST] WAR" entries (written by MD `<write_to_logbook>` in `ForceWar_handler`)
@@ -5041,7 +5041,7 @@ but NEVER any Lua-written entry — not the galaxy-news, and not even chat repli
 silently no-op'ing; chat replies only ever showed in the chat *window*). Tried: write category "general"
 (invalid) → "news" (valid for MD, no-op from Lua) → defer write from callback to `SyncRelations` heartbeat →
 all failed to appear.
-**★ THE FIX — route surfacing through MD: ✅ DONE & VERIFIED ON-SCREEN BY KEN (2026-06-25).** Lua raises
+**★ THE FIX — route surfacing through MD: ✅ DONE & VERIFIED ON-SCREEN (2026-06-25).** Lua raises
 `AddUITriggeredEvent("ai_influence", "galaxynews", line)` per decision (Lua→MD path PROVEN — it's how the
 suggestion wheel works), and the new MD cue `GalaxyNews` (`md/ai_influence_galaxynews.xml`:
 `event_ui_triggered screen='ai_influence' control='galaxynews'` → `<write_to_logbook category="alerts"
@@ -5049,7 +5049,7 @@ title="'[TEST] Galaxy News'" text="$line"/>` + `<show_notification text="$line"/
 context. Built via the Forge (new `ai_influence_galaxynews.xml`, round-tripped clean, 0 errors), deployed to
 G:+F:, `aic_uix.lua` SyncInfluence callback swapped from the no-op Lua write to the event raise. Proven:
 `influence_prove` queued 5 grudge-driven decisions → next `%4` SyncInfluence heartbeat surfaced them →
-**Ken confirmed the on-screen toast appeared.** The visual proof is CLOSED. (Category currently "alerts";
+**The on-screen toast appeared.** The visual proof is CLOSED. (Category currently "alerts";
 could try "news" later. `[TEST]` title is dev-only, dropped at ship.)
 **Next (SPEC 1d-W2):** decisions still only *surface* — wire them to flip REAL X4 relations via MD dispatch,
 then add verbs (embargo/bounty/fleet posture, W3) and tune budgets/cooldowns (W4).
@@ -5059,7 +5059,7 @@ this whole test repeatedly. Fix it (SPEC 3) before more in-game iteration — it
 **Chain status:** the autonomous loop itself is PROVEN — the in-game mod pulls the grudge-driven decisions
 every heartbeat (queue drains verified many times); only the in-game *surfacing* is unbuilt (the MD-route).
 
-### SPEC 1d-S — Logbook category ROUTING by vanilla semantics (Ken 2026-06-25) ✅ DONE + VERIFIED (3-gate)
+### SPEC 1d-S — Logbook category ROUTING by vanilla semantics (2026-06-25) ✅ DONE + VERIFIED (3-gate)
 **✅ VERIFIED 2026-06-25 across all three gates (Forge + DB dashboard + in-game):**
 - **Forge diagnostics:** `project/validate` → **0 errors**; the 4-cue `ai_influence_galaxynews.xml` (one cue per
   tab) is XSD-legal — `category="diplomacy"` is an accepted writable category (was the open risk).
@@ -5079,12 +5079,12 @@ when >~2 surface per heartbeat (the forced pre-queue); normal op surfaces 1-2/ti
 across frames, or have MD drain a per-tick queue instead of one event per decision.
 
 ----- (original spec retained below) -----
-### SPEC 1d-S — Logbook category ROUTING by vanilla semantics (Ken 2026-06-25) ◐ SPEC'D
+### SPEC 1d-S — Logbook category ROUTING by vanilla semantics (2026-06-25) ◐ SPEC'D
 **Problem:** every surfaced entry currently dumps into **Alerts** (`md/ai_influence_galaxynews.xml` hardcodes
-`category="alerts"`). Ken wants each entry filed in the tab whose vanilla meaning matches its content, and the
+`category="alerts"`). Each entry is to be filed in the tab whose vanilla meaning matches its content, and the
 titles to follow vanilla's phrasing (e.g. News uses the literal prefix `"News update:"`).
 
-**Vanilla tab semantics** (grounded from Ken's 4 logbook screenshots 2026-06-25 + the `GetLogbook` cat enum
+**Vanilla tab semantics** (grounded from 4 logbook screenshots 2026-06-25 + the `GetLogbook` cat enum
 `news/alerts/diplomacy/general/missions`; the X4 game folder isn't mounted in-sandbox so the *Alerts* writer
 list is calibrated, not greppable — **confirm in-game before ship**):
 
@@ -5092,7 +5092,7 @@ list is calibrated, not greppable — **confirm in-game before ship**):
 |---|---|---|---|
 | **general** | Player status changes — rank stripped, "Reputation lost: -30", licences, blueprints. Faction name right-aligned. | plain sentence | Player-directed consequences of a decision (your standing with a faction shifted *because* of its action). |
 | **news** | World/economy news — station construction, "Xenon mounting defence in …", economy. Also non-player asset losses titled "Emergency alert:". | **`News update:`** prefix (literal) | Faction posturing / world-flavor: "X is weighing its next move", build-ups, economic moves that aren't formal diplomacy. |
-| **diplomacy** | Inter-faction political relations (empty in Ken's save). | faction-vs-faction phrasing | **PRIMARY target for our decisions:** escalating tensions, **war declared**, ceasefire, **peace treaty**, **economic sanctions / embargo**, alliances — anything political diplomacy. |
+| **diplomacy** | Inter-faction political relations (empty in the test save). | faction-vs-faction phrasing | **PRIMARY target for our decisions:** escalating tensions, **war declared**, ceasefire, **peace treaty**, **economic sanctions / embargo**, alliances — anything political diplomacy. |
 | **alerts** | Threats needing player attention — your ship/station under attack or destroyed, emergencies, scans. (Currently polluted by our test spam.) | urgent phrasing | A faction we angered acting *against the player* (fleet dispatched at player, bounty on player). |
 
 **Routing rule (the decision→category map the bridge must emit):**
@@ -5115,9 +5115,9 @@ DB dashboard shows the category per queued decision; confirm vanilla's real Aler
 **Open Q (confirm in-game):** exact vanilla Alerts trigger set — observe what the unmodded game files there
 (player under attack, asset destroyed, fuel, police) before finalizing the `alerts` routing.
 
-### SPEC 1d-N — News CONTENT quality: grounded, contextual bulletins (Ken 2026-06-25) ◐ CODE DONE + det. verified
-**Problem (Ken):** the surfaced lines were bland thought-bubbles — the Terran faction is considering a response: zero
-context (what/why/where), a dead end, reads like an NPC think-snippet not a news update. His bar = the vanilla
+### SPEC 1d-N — News CONTENT quality: grounded, contextual bulletins (2026-06-25) ◐ CODE DONE + det. verified
+**Problem:** the surfaced lines were bland thought-bubbles — the Terran faction is considering a response: zero
+context (what/why/where), a dead end, reads like an NPC think-snippet not a news update. The bar = the vanilla
 comms message *degree of information* (named office, concrete event + location, motive, hook).
 **Fix (`bridge/router.py`, `_decision_news` rewrite):**
 1. **Filler suppressed.** Only actions in `NEWS_VERBS` (active: escalate/de-escalate/war/peace/alliance/embargo/
@@ -5137,7 +5137,7 @@ comms message *degree of information* (named office, concrete event + location, 
 Drive a forced decision and read the logbook to close. **Note:** still lands in *Alerts* until SPEC 1d-S routes
 it to *News*.
 
-### ⛔ SPEC 1e — UNIVERSAL retrieval grounding: roleRAG + GraphRAG on EVERY LLM call (Ken 2026-06-25) ✅ DONE + VERIFIED
+### ⛔ SPEC 1e — UNIVERSAL retrieval grounding: roleRAG + GraphRAG on EVERY LLM call (2026-06-25) ✅ DONE + VERIFIED
 **✅ BUILT + VERIFIED 2026-06-25.** Implementation:
 - `memory.build_faction_briefing(save_id, faction_id)` — extracted the faction-level half of
   `build_situation_briefing` (mood/goal/rep, player + other-faction standings, wars, contested sectors,
@@ -5163,8 +5163,8 @@ the Split war, the hull-parts shortage) — the SAME path news/decisions now use
 the now-grounded LLM bounded-option pick is a budgeted cost decision, deferred.
 
 ----- (original spec retained below) -----
-### ⛔ SPEC 1e — UNIVERSAL retrieval grounding: roleRAG + GraphRAG on EVERY LLM call (Ken 2026-06-25) ◐ SPEC'D
-**Hard design rule (Ken, decisive):** roleRAG + GraphRAG were installed on the bridge DB so that **every
+### ⛔ SPEC 1e — UNIVERSAL retrieval grounding: roleRAG + GraphRAG on EVERY LLM call (2026-06-25) ◐ SPEC'D
+**Hard design rule (decisive):** roleRAG + GraphRAG were installed on the bridge DB so that **every
 faction-facing LLM call is grounded through the retrieval layer** — not chat only. This is the blueprint intent:
 Bannerlord doc's influence core = *deterministic scoring → retrieval-based context selection → LLM for
 intent/rationale → deterministic validator*; Blueprint2 §13.2 = "**For each LLM call**, include … top relevant
@@ -5199,7 +5199,7 @@ factsheet. Validate via DB dashboard + in-game.
 **Supersedes part of 1d-N:** the enriched news lines (1d-N) are DONE but currently grounded only on the
 hand-picked factsheet — 1e replaces that factsheet with full retrieval grounding.
 
-### SPEC 1f — LLM-driven EMOTIONAL factors: persona reactions write back to the substrate (Ken 2026-06-25) ✅ DONE + VERIFIED (full Level 3)
+### SPEC 1f — LLM-driven EMOTIONAL factors: persona reactions write back to the substrate (2026-06-25) ✅ DONE + VERIFIED (full Level 3)
 **✅ BUILT + VERIFIED 2026-06-25.** L3 is live: factions REACT in character to perceived events and the
 reaction moves the emotional factors (resentment/fear/trust/mood), bounded.
 - `memory`: `apply_reaction` (clamps to per-event caps, floors resentment/fear at 0, records a `reaction`
@@ -5223,7 +5223,7 @@ autonomous reaction pass.
 **Debt column is NOT filled by L3** — debt is owed-favours/credit, driven by the agreements/credit-transfer
 actions (action-whitelist breadth, not built). Standing + Trust already populate (Trust from the game).
 
-**🔒 LOCKED VOLATILITY (Ken 2026-06-25 — validate the experience first, then proceed to level 3; exposed as named constants for later tuning):**
+**🔒 LOCKED VOLATILITY (2026-06-25 — validate the experience first, then proceed to level 3; exposed as named constants for later tuning):**
 - Per-event delta caps (pre-persona): `resentment −15..+20`, `fear −10..+15`, `trust −15..+10`.
 - Hard factor bounds: resentment/fear `[0,100]`, trust `[−100,100]`.
 - Persona scaling: `cap *= 0.6 + 0.6*aggression` → ~0.6× pacifist … ~1.2× warlike (then clamped to the absolute cap). This is what makes pirates react like pirates and the Alliance like the Alliance.
@@ -5231,8 +5231,8 @@ actions (action-whitelist breadth, not built). Standing + Trust already populate
 - Decay (every ~60s heartbeat pass): `resentment −2`, `fear −3` (floor 0); trust drifts toward baseline by 1. Anti-spiral.
 - Reaction budget: ≤2 LLM reactions per influence tick.
 
-### SPEC 1f — LLM-driven EMOTIONAL factors: persona reactions write back to the substrate (Ken 2026-06-25) ◐ SPEC'D — TARGET = Level 3
-**Intent (Ken):** the most realistic, *alive* version — a faction's emotional state is EMERGENT from its
+### SPEC 1f — LLM-driven EMOTIONAL factors: persona reactions write back to the substrate (2026-06-25) ◐ SPEC'D — TARGET = Level 3
+**Intent:** the most realistic, *alive* version — a faction's emotional state is EMERGENT from its
 IDENTITY reacting to events. Pirates react to a raid like pirates (opportunistic); the Alliance reacts like the
 Alliance (righteous, mobilizing). Same event, different factor deltas, **because of who they are.** The LLM —
 grounded by 1e in the faction's persona + memory + grudge graph — doesn't just *pick actions*; its emotional
@@ -5276,8 +5276,8 @@ persona-appropriate news reaction, and the faction's later behavior reflects the
 **Scoped next, NOT this spec:** L2 (LLM magnitudes / proposed actions); the player-facing nested-settings toggle
 UI + joule-profile gating (§19).
 
-### SPEC 1g — Canon faction PERSONA biases seeded (Aggr/Econ/Risk/Dipl + Goal) (Ken 2026-06-25) ✅ DONE + VERIFIED
-**Why (Ken caught it):** the Factions dashboard's Aggr/Econ/Risk/Dipl/Goal columns were blank, and — more
+### SPEC 1g — Canon faction PERSONA biases seeded (Aggr/Econ/Risk/Dipl + Goal) (2026-06-25) ✅ DONE + VERIFIED
+**Why:** the Factions dashboard's Aggr/Econ/Risk/Dipl/Goal columns were blank, and — more
 importantly — L3's `persona_scale` reads `biases.aggression`, which was missing, so EVERY faction defaulted to
 0.5 → scale 0.9. "Pirates react like pirates" was only nominal. These columns are **canon IDENTITY** (blueprint
 §12 strategic biases), distinct from Mood (the dynamic/derived state) — this supersedes the older
@@ -5295,7 +5295,7 @@ persona guardrail is real and pirates/zealots react harder than pacifist traders
 scoring (`scoring.py`), so picks are persona-flavoured too. In-game: live immediately (bridge auto-reloaded, no
 X4 reload — no MD/Lua change).
 
-### SPEC 1h — Dashboard data-quality pass + substrate-to-LLM grounding audit (Ken 2026-06-25, from a browser review) ◐ cleanup DONE+VERIFIED · 1h-D/E/F scoped
+### SPEC 1h — Dashboard data-quality pass + substrate-to-LLM grounding audit (2026-06-25, from a browser review) ◐ cleanup DONE+VERIFIED · 1h-D/E/F scoped
 **✅ 1h-A/B/C/G DONE + VERIFIED in-browser 2026-06-25** (bridge-only; auto-reloaded, no X4 reload):
 - **1h-A** ✅ `dialogue_only` no longer persists a world_event — `review_faction` returns early for the no-op
   (no incident, no apply) and `apply_incident_effects` has a dedicated no-op branch. Verified: newest
@@ -5316,7 +5316,7 @@ immediately. **1h-D (economy reader), 1h-E (sectors coverage/value), 1h-F (confl
 
 A Chrome review of the `:8713` dashboard (2026-06-25) found the persona/relationship/reaction data healthy
 (1e/1f/1g working) but several data-quality issues. Scoped here BEFORE touching code so nothing is lost mid-work.
-Ken's framing: **this substrate data should be open to the LLM when it makes decisions.** (Mostly it already is —
+Framing: **this substrate data should be open to the LLM when it makes decisions.** (Mostly it already is —
 1e feeds the faction briefing; the gap is the economy detail, which is blocked on the broken reader below.)
 
 - **1h-A — `dialogue_only` / no-op decisions persisted as world_events (NOISE). → FIX NOW.** Entries like
@@ -5342,7 +5342,7 @@ Ken's framing: **this substrate data should be open to the LLM when it makes dec
   detail** (dependencies/shortages — blocked on 1h-D) and the **persona biases** (Aggr/Econ/Risk/Dipl, now
   reliable post-1g). Add the persona biases to the briefing now; add economy detail once 1h-D is real.
 
-### SPEC 1i — Economy reader fix + economy→LLM grounding (Ken 2026-06-25) ✅ MVP DONE + VERIFIED · 1i-W2 deferred
+### SPEC 1i — Economy reader fix + economy→LLM grounding (2026-06-25) ✅ MVP DONE + VERIFIED · 1i-W2 deferred
 **✅ VERIFIED 2026-06-25 (3-gate):** Forge validate **0 errors** after the Lua edit. **DB dashboard:** the
 `0:Hydrogen,1:…` shortages echo is GONE across all factions (rows_with_index_echo = 0), key_needs intact, a
 bridge guard test (post the old list-echo → stored empty) passed. **LLM briefing (grounded demo):** carries
@@ -5377,7 +5377,7 @@ demand), real `production_health`, a player-market dominance reader to make `dep
 **Validate (3-gate):** Forge (Lua validate ok:true) · DB dashboard (economy panel: real key_needs, shortages
 blank not echoed, market_status) · in-game (reload; SyncEconomy posts clean data; LLM briefing carries economy).
 
-### ⛔⛔ SPEC 1d-W2 — ACTUATION: autonomous decisions change the REAL X4 galaxy (Ken 2026-06-25) ✅ DONE + VERIFIED IN-GAME
+### ⛔⛔ SPEC 1d-W2 — ACTUATION: autonomous decisions change the REAL X4 galaxy (2026-06-25) ✅ DONE + VERIFIED IN-GAME
 **✅ PROVEN 2026-06-25 (the living universe is real).** Forced 6 Teladi→Argon escalations → the influence-log
 now shows **7 `source="mod_dispatch"` entries** (Teladi→Argon "at war", plus an autonomous Kha'ak→Freesplit) —
 that source = the write-back from the ACTUAL `set_faction_relation`, so **Teladi & Argon (normally Commonwealth
@@ -5401,7 +5401,7 @@ log (Forge watcher) — and ground new MD against a PROVEN cue in the same mod.
 per-pair cooldown. (Kill-switch config flag = follow-up.)
 
 ----- (earlier honest in-progress notes retained below) -----
-### ⛔⛔ SPEC 1d-W2 — ACTUATION: autonomous decisions change the REAL X4 galaxy (Ken 2026-06-25) ◐ WIRED, real change NOT yet confirmed
+### ⛔⛔ SPEC 1d-W2 — ACTUATION: autonomous decisions change the REAL X4 galaxy (2026-06-25) ◐ WIRED, real change NOT yet confirmed
 **HONEST STATUS 2026-06-25 (first attempt):** the wiring is in (bridge `_decision_action` emits
 `{type:adjust_relation,faction,target,relation:Δ}`; influence_step/prove carry `actions`; Lua `SyncInfluence`
 raises `AddUITriggeredEvent("ai_influence","action", tbl)` per dispatch; the `On_action` MD cue already does the
@@ -5457,14 +5457,14 @@ the SHADOW DB only and never dispatches a real action — that one missing wire 
 - Per-tick budget + per-pair cooldown (no save-reshaping spikes). **Disposable-save discipline** — it PERMANENTLY
   changes the save; validate on a throwaway first.
 
-**KEY DECISIONS (Ken's call):** (1) player-targeting — can autonomous factions change relation toward the PLAYER
+**KEY DECISIONS (open):** (1) player-targeting — can autonomous factions change relation toward the PLAYER
 too, or faction-vs-faction ONLY? (2) pace — Δ sizes above = gradual simmer vs punchier. (3) kill-switch default.
 
 **Validate (the REAL bar this time):** Forge (MD validate ok) · DB dashboard (Influence Log mirrors the real
 relation via write-back) · **IN-GAME = the actual bar: a real X4 relation flips in the faction menu + fleets
 engage on screen + the WAR-crossing notification, on a disposable save.**
 
-### ★ IMMERSION / presentation rule (Ken 2026-06-25)
+### ★ IMMERSION / presentation rule (2026-06-25)
 Player-facing text MUST read like vanilla X4 — **no mod attribution, no "this is the mod" framing.** The
 decision news lines already comply (just faction names + actions, e.g. "Argon Federation is escalating tensions
 with Xenon"). **Dev-only:** a `[TEST]` marker (logbook title "[TEST] Galaxy News", notification title) so we
@@ -5527,8 +5527,8 @@ sector on the in-game map. **Log Forge friction in the Forge ROADMAP.**
 - **Fix:** in the Forge workspace, disabled (`includeInBuild=false`) the `Open_chat` action node under the
   `On_Hotkey` cue, then validate (0-err) + deploy. The regenerated `ai_influence_hotkey.xml` now has
   `On_Hotkey` with only `<conditions>` and NO `<actions>` → fires harmlessly on load, never opens the chat.
-  `Register_Hotkey` left intact (its `$onPress=On_Hotkey` ref stays valid). Hotkeys remain inert (Ken doesn't
-  want them) — the dead `shift+c` registration is harmless.
+  `Register_Hotkey` left intact (its `$onPress=On_Hotkey` ref stays valid). Hotkeys remain inert (they are not
+  wanted) — the dead `shift+c` registration is harmless.
 - **VERIFIED:** clean F9 load → NO chat window, sim runs normally. **Lesson:** grounding in the actual MD
   (not the menu-restore theory) found it in one pass; the `_openRequested` guard was a red herring.
 - **Bonus finding:** X4 menu clicks/Escape only register when X4 has OS FOCUS — `open_application` X4 before
@@ -5562,7 +5562,7 @@ Walk-up NPCs now carry their real per-skill values (piloting/management/engineer
 0-15) read in Lua via `GetComponentData(npc,"skills")` — exactly how the vanilla crew menu does it.
 Flows MD→Lua→bridge→`npc_stats.skills`, feeds the `_identity_line` persona biography ("Skills: morale
 ★★☆, boarding ★★☆…") and the dashboard. Combined-skill (0-100) drives only the persona descriptor, not
-a displayed stat (per Ken). Verified live: Rina Bekker = morale 7 / boarding 6 / piloting 6 / eng 1 / mgmt 0.
+a displayed stat. Verified live: Rina Bekker = morale 7 / boarding 6 / piloting 6 / eng 1 / mgmt 0.
 
 ### Tier-1 world model ✅ (derived from synced relations — pure bridge, no game read, self-maintaining)
 `memory.reconcile_world_from_relations()` runs on every heartbeat + dispatch (idempotent, transition-only):
@@ -5590,7 +5590,7 @@ build. Now has rich inputs (wars, conflicts, territory) to reason over.
 
 ## SPEC — Nested command menus (UIX multilevel submenus) · DECISION: use nesting (2026-06-24)
 
-**Decision (Ken): the influence/command UI WILL use nested submenus** (multilevel, via UIX — kuertee
+**Decision: the influence/command UI WILL use nested submenus** (multilevel, via UIX — kuertee
 `ws_3477279743`, which has supported them for a long time per Chem O'Dun). **Conversation stays
 free-form** — the LLM's strength is parsing typed intent, so don't bury that under menus. Nesting is
 ONLY for the **structured-action side**, where the player must pick an exact verb + target/params and
@@ -5980,7 +5980,7 @@ subordinates and no commander is a fleet leader; aggregate its tree.
 Each NPC row gains `ship_id` + `fleet_id` (FKs). `build_situation_briefing` then pulls the NPC's **ship**
 (so they know their vessel's hull/crew/cargo) and **fleet** (size, composition, objective, sister ships).
 Result: *"You pilot the ANV Vigil (L-class, hull 78%, crew 4); your wing of 8 under Captain Reyes holds
-Hatikvah's Choice."* — the missing grounding Ken called out.
+Hatikvah's Choice."* — the missing grounding.
 
 ### Part E — Display
 Two new dashboard panels mirroring Sectors: **Ships** (id, name, faction, class, purpose, sector, fleet,
@@ -5988,7 +5988,7 @@ hull/shield, crew) and **Fleets** (id, name, faction, commander, ship-count, com
 sector, objective). NPC rows show their ship + fleet.
 
 ### Cadence — throttled incremental galaxy indexer (track EVERYTHING, slowly)
-**Decision (Ken):** don't curate a subset — index the *whole* galaxy, but **amortized**: a bounded chunk
+**Decision:** don't curate a subset — index the *whole* galaxy, but **amortized**: a bounded chunk
 per tick, cursoring through the entity space, converging to a complete picture over time, then refreshing.
 Never one giant sweep. We DO want all ships, because a faction/military leader's real political weight is
 its **order of battle** ("you command 312 capital ships and 4,180 frigates across 9 fleets") — that only
@@ -6016,7 +6016,7 @@ cheap and the framerate flat.
 
 **Payoff:** the **strategic deriver** finally has real force ratios (the missing input for
 `military_pressure`), and high-level NPC personas (admirals, faction leaders) can speak to their actual
-strength — "rich context for political action," exactly Ken's point. A frigate captain knows their wing;
+strength — "rich context for political action," exactly the point. A frigate captain knows their wing;
 a fleet admiral knows the whole navy.
 
 **Bridge** mirrors the relations/sectors pattern: new `ships` + `fleets` tables (+ `last_indexed`),
@@ -6054,7 +6054,7 @@ would silently hide/leak the wrong memories). Plan once confirmed: add `turns.ga
 
 **[UPDATE 2026-06-24] #22 game-time IS now grounded — supersedes the "grounding-gated" note above.**
 Confirmed three ways: MD `player.age` (DeadAir uses it 57×), Lua `C.GetCurrentGameTime()` (`double`
-seconds, used throughout the vanilla UI), and the in-game **calendar** Ken pointed out in the player panel
+seconds, used throughout the vanilla UI), and the in-game **calendar** in the player panel
 ("825-02-08 14:39") — its display. All are **save-state → they rewind on load**, exactly the gating
 property. Filtering wants the elapsed scalar (seconds), easiest via `C.GetCurrentGameTime()` in Lua (where
 we already read sectors/skills). Build: add `game_time` to `turns`/facts/world_events, stamp on creation,
@@ -6076,7 +6076,7 @@ Mod Forge-validated (24 cues, 0 errors, deployed); bridge edit needs a restart t
 
 ## 2026-06-23 — BUILD PLAN scoped: slice → engine → settings (decision: slice first)
 
-Recommendation (agreed with Ken): do the **influence proving slice first** — it de-risks the whole
+Recommendation: do the **influence proving slice first** — it de-risks the whole
 thesis at the lowest cost. One genuinely unknown thing gates everything downstream, so prove it before
 building the big logic layer. Order: slice → engine → settings, with a minimal safety gate folded into
 the slice.
@@ -6156,7 +6156,7 @@ reason on STALE state. Two parts:
   ours. This IS the engine's world model; build with / before the deriver.
 
 ### 1c. SAVE-STATE CONSISTENCY — the DB must rewind with save-loads (design issue, found 2026-06-23)
-Ken's question exposed a real divergence. `save_id` = a uuid generated ONCE per playthrough by
+A question exposed a real divergence. `save_id` = a uuid generated ONCE per playthrough by
 `Save_identity` and PERSISTED in the save — so EVERY save of a playthrough (auto/quick/named) shares
 ONE save_id; only a NEW GAME gets a new one. The DB is keyed by that uuid and is append/monotonic: it
 does NOT rewind when you load an earlier save. Consequences TODAY (both real bugs):
@@ -6229,7 +6229,7 @@ entry, 2026-06-22). Different project — kept separate by rule. Cross-reference
 
 ## 2026-06-23 — ME-wheel suggestion engine (LLM/RAG core BUILT + live-verified; MD wheel pending)
 
-#13. Walk-up "Speak to AI" works in-game (NPC "Selaia Erris" resolved by name, chat opened). Ken's
+#13. Walk-up "Speak to AI" works in-game (NPC "Selaia Erris" resolved by name, chat opened). The
 target for the menu: a **full Mass-Effect-style radial wheel** — short paraphrase options, NPC reply
 in-conversation, a FRESH set of 3 AI options each turn, free-text only on "type my own."
 
@@ -6440,7 +6440,7 @@ who is darth vader" → **"I've never heard of Zelda, the One Ring, or Darth Vad
 ## 2026-06-22 — Phase 2: NPC registry (index encounterable/named NPCs + player)
 
 Building the real AI-Influence mod now that the chat window renders end-to-end (UIBuilder-generated,
-validated in-game). Slice ordering chosen with the user: Forge vanilla-UI harvester (done, Forge
+validated in-game). Slice ordering: Forge vanilla-UI harvester (done, Forge
 side) → **NPC indexing + real talk trigger** → faction influence loop. NPC scope: encounterable +
 named NPCs + the player, **with a toggle** (a mod settings menu is coming so this is user-adjustable).
 
@@ -6472,7 +6472,7 @@ named NPCs + the player, **with a toggle** (a mod settings menu is coming so thi
 
 ## SPEC — "Speak to AI": face-to-face conversation entry + free-text + 3 contextual suggestions (2026-06-22)
 
-**Design decision (user, final):** the player must **walk up to an NPC in person** to talk to them.
+**Design decision (final):** the player must **walk up to an NPC in person** to talk to them.
 **No remote communication via ship right-click.** The ship right-click trigger built earlier (SirNukes
 `Interact_Menu_API`, `ai_influence_test_interact.xml`) is therefore **removed** (source + deployed).
 
@@ -6774,7 +6774,7 @@ scoped below with functional implementation plans.
 The LLM **never touches the game**. Universal pattern (Bannerlord, X4, anything): **game gathers state + a fixed menu of legal moves → LLM returns a structured *choice* (a label, just text) → a deterministic *adapter* calls the game's real API.** In X4 the adapter is the **MD dispatcher** (`Dispatch` reads `"declare_war"` → runs `Handle_DeclareWar` → `<set_faction_relation>` / DeadAir signal). The LLM is the chooser; the dispatcher is the hand. Must run **LLM-off** (determinism is the engine; LLM is flavor). This is the same `action → effects` contract as the headless "simulated world model."
 
 ### Architecture decision — DeadAir is a REFERENCE, not a dependency
-**Decision (Ken):** we do **not** depend on, signal, or copy DeadAir. No "requires DeadAir Scripts" in the mod description. This is **X4_AI_Influence — standalone**. DeadAir already did the R&D — *how* to do dynamic wars / relation shifts / logbook news inside X4 MD — and we **learn the technique and write our own native handlers.**
+**Decision:** we do **not** depend on, signal, or copy DeadAir. No "requires DeadAir Scripts" in the mod description. This is **X4_AI_Influence — standalone**. DeadAir already did the R&D — *how* to do dynamic wars / relation shifts / logbook news inside X4 MD — and we **learn the technique and write our own native handlers.**
 
 `deadairdynamicuniverse` (1,294 cue nodes, reconstructed in the Forge under `%PROJECTS%\Mods\X4Mods\deadairdynamicuniverse\.snapshots\`) is our **reference cheat-sheet** for the X4 verbs/patterns:
 - **Dynamic War / relations** — how it sets `set_faction_relation`, crosses war/peace thresholds, tracks conflicts (cues like `EventDynamicWarTrackEvent`, `RelationsFix`). We copy the *approach*, implement our own.
@@ -6867,7 +6867,7 @@ Model:
 
 ## Realized goal — closed-loop faction-tension SIMULATION (no game yet)
 
-**The target (Ken, 2026-06-22):** run the *entire* influence pipeline as a self-contained simulation in our DB + Player2 — factions reasoning over tensions, deciding, acting, and reacting **over time** — and watch it evolve in the dashboard, BEFORE any X4 integration. Not just ship NPCs talking: faction leaders making decisions that change the universe, which other factions then respond to. If this loop produces believable, self-sustaining faction dynamics purely in our database, the X4 integration becomes "just" swapping the simulated world model for real X4 reads/writes — the whole design is de-risked without touching the game.
+**The target (2026-06-22):** run the *entire* influence pipeline as a self-contained simulation in our DB + Player2 — factions reasoning over tensions, deciding, acting, and reacting **over time** — and watch it evolve in the dashboard, BEFORE any X4 integration. Not just ship NPCs talking: faction leaders making decisions that change the universe, which other factions then respond to. If this loop produces believable, self-sustaining faction dynamics purely in our database, the X4 integration becomes "just" swapping the simulated world model for real X4 reads/writes — the whole design is de-risked without touching the game.
 
 **The loop — one simulation tick, per faction:**
 1. **Derive** pressures from substrate (economy, conflicts + windowed losses, sectors, faction↔faction relationships) → `strategic_state`.
@@ -6920,7 +6920,7 @@ Lessons stolen from the *AI Influence [AI Diplomacy]* / *WarAndAiTweaks* / *Dipl
 
 ## Backend hardening — make backend-vs-mod-vs-Player2 unambiguous (2026-06-22, IN PROGRESS)
 
-**Why (Ken):** before the mod exists, the backend must be solid and *self-diagnosing*, so a failure during mod-building immediately tells us whose fault it is — the mod, Player2, or the bridge — instead of leaving us guessing.
+**Why:** before the mod exists, the backend must be solid and *self-diagnosing*, so a failure during mod-building immediately tells us whose fault it is — the mod, Player2, or the bridge — instead of leaving us guessing.
 
 - **Fault-source taxonomy** ✅ (landed in `telemetry.py`): every event/request is classified `ok | test | client | upstream | bridge`. `test` = built-in harness traffic (ignore); `client` = a bad request from the caller/mod; `upstream` = Player2/model failed (e.g. the "no text content" degrade — not our bug); `bridge` = a real bug in our code. Snapshot rolls up `source_counts`, `real_faults`, `bridge_faults`. *Example: the three red entries you flagged classify as `test` (smoke harness) — the `../bad` is `client` (validator working), the empty completion is `upstream` (the model), neither is a bridge fault.*
 - **Telemetry clear** ✅ (`/api/telemetry/clear`): wipes telemetry + resets live metrics + drops cached responses/files, so the dashboard reflects only current traffic and any red afterward is real.
@@ -6956,9 +6956,9 @@ We are still proving the system headless (DB + Player2). These are the things th
 
 ## 2026-06-22 — Consolidation + de-hardcoding (run from anywhere) — DONE (sandbox-verified)
 
-**Scope framing (Ken):** we are *only* developing the Neural Link + its database right now, to prove the whole system can hold everything the AI Influence mod will need. We are **not** building AI-Influence gameplay yet (Option B: AI-Influence substrate may live in this workspace, but in its own files; the bridge stays generic-capable).
+**Scope framing:** we are *only* developing the Neural Link + its database right now, to prove the whole system can hold everything the AI Influence mod will need. We are **not** building AI-Influence gameplay yet (Option B: AI-Influence substrate may live in this workspace, but in its own files; the bridge stays generic-capable).
 
-**Why this phase:** there were three drifting copies (old root `…\X4Mods\x4_neural_link`, this nested copy, and a `G:\…\extensions\x4_neural_link` deploy target). The old `Deploy-And-Restart.ps1` hard-coded a staged `F:\` source and a live `G:\` target and did an F:→G: robocopy on every edit. Ken moved the `G:\` copy off to the Desktop and declared **this nested copy the only one we work on** — so the F:→G: deploy model is dead.
+**Why this phase:** there were three drifting copies (old root `…\X4Mods\x4_neural_link`, this nested copy, and a `G:\…\extensions\x4_neural_link` deploy target). The old `Deploy-And-Restart.ps1` hard-coded a staged `F:\` source and a live `G:\` target and did an F:→G: robocopy on every edit. The `G:\` copy was moved out of use and **this nested copy is now the only one worked on** — so the F:→G: deploy model is dead.
 
 **Done:**
 - **`Deploy-And-Restart.ps1` rewritten to run + watch in place.** `$Root = Split-Path -Parent $MyInvocation.MyCommand.Path`; no `$Staged`/`$Live`, no robocopy. It compile-gates `bridge/*.py` (now incl. `scoring.py`), runs `python -m bridge.server -WorkingDirectory $Root`, and watches `$Root\bridge` + `$Root\config`, reloading in place on edit. Compile error keeps the previous bridge alive.
@@ -6969,7 +6969,7 @@ We are still proving the system headless (DB + Player2). These are the things th
 
 **Verification (sandbox):** copied the folder to an unrelated path (`/tmp/nl_check`), `py_compile` of all 8 bridge modules **OK** (memory 971 / scoring 276 / router 397 / server 278 lines), started the bridge from that arbitrary path → `GET /health` `ok:true` with `telemetry_db` resolved to `/tmp/nl_check/runtime/…` (proves root is `__file__`-derived, not hard-coded); `GET /api/strategic/selftest` **7/7**. (Player2 `connection refused` expected — that app is host-only.) **To bring it back up on the host:** double-click `Deploy-And-Restart.bat` in this folder.
 
-**Housekeeping OPEN:** the redundant old root copy `…\X4Mods\x4_neural_link` still exists. It is not used by anything anymore. Recommend deleting it to leave one true copy — deletion is permission-gated, so it stays until Ken says remove it.
+**Housekeeping OPEN:** the redundant old root copy `…\X4Mods\x4_neural_link` still exists. It is not used by anything anymore. Recommend deleting it to leave one true copy — deletion is permission-gated, so it stays for now.
 
 ---
 
@@ -7070,7 +7070,7 @@ We built the **memory spine** well; the **universe-state index** is mostly empty
 
 ### The decision layer — how stored data becomes AI influence (Bannerlord research)
 
-Storing the universe state is only the substrate. The AI *acts* on it through a **3-stage influence engine** (from `Desktop/Bringing Bannerlord Style AI Influence into X4 Foundations.md` + blueprint §10/§11) — the design Bannerlord AI Influence itself uses, and far more robust than "LLM reads raw data and decides":
+Storing the universe state is only the substrate. The AI *acts* on it through a **3-stage influence engine** (from `Bringing Bannerlord Style AI Influence into X4 Foundations.md` + blueprint §10/§11) — the design Bannerlord AI Influence itself uses, and far more robust than "LLM reads raw data and decides":
 
 1. **Deterministic scoring of every factor** → per-faction pressure aggregates. Scoring core (from the doc):
    `score = 0.30·military_pressure + 0.20·economic_pressure + 0.15·recent_losses + 0.10·logistics_stress + 0.10·(−hidden_affinity) + 0.10·salient_memory + 0.05·player_alignment`, minus active cooldowns.
@@ -7156,7 +7156,7 @@ PLAN — 4 phases mapping the 10 spec sections:
   restart: GET negotiation_selftest all-pass; live 98-agreement dupes auto-collapse (verify open count drops on the
   dashboard). Then ◐→✅.
 
-## 2026-06-29 — ARCHITECTURE INVERSION (Ken): Negotiations is the FOUNDATION; OPORD is a client
+## 2026-06-29 — ARCHITECTURE INVERSION: Negotiations is the FOUNDATION; OPORD is a client
 Decision: do NOT build a war-specific diplomacy model under a global negotiations layer. Invert: Negotiations =
 universal transaction layer (dedupe/counterparty/valuation/lifecycle/budget/consequences/world-events). OPORD/Job
 Market/Chat are CLIENTS that SUBMIT intents and CONSUME results. HARD INVARIANT: no subsystem may create an OPEN
@@ -7222,7 +7222,7 @@ Re-ordered plan: NF1 door+invariant → NF2 valuation/scoring/resolver → NF3 c
   accepted/countered/refused on the dashboard. Then ◐→✅. (Consequences/budget/world-events = NF3; OPORD consuming
   the result = OC1.)
 
-## 2026-06-29 — ARCHITECTURE PIVOT (Ken + Codex, grounded in Bannerlord "AI Influence" mod): decision authority → Player2
+## 2026-06-29 — ARCHITECTURE PIVOT (Codex, grounded in Bannerlord "AI Influence" mod): decision authority → Player2
 Reference: the Bannerlord AI Influence (AI Diplomacy) mod (the namesake) keeps deterministic game systems but inserts
 the LLM as the THINKING layer — builds world/diplomacy/event context FIRST, then the LLM decides/dialogues in
 character, on a turn cadence (not per-frame). Our system was a math war-sim with LLM narration; the fix is to make
@@ -7282,7 +7282,7 @@ transfer sector / mark task complete. Validators decide executability; bridge/X4
 - ◐ in-game tail unchanged: the selected COA's tasks still need the in-game issuer/dispatcher to actuate (existing
   ExecAuth path + #64). This demo proves the DECISION+ORDER chain live; in-game actuation is the separate gate.
 
-### #65 OPORD Execution = 4 doctrinal components (Ken request) — ✅ bridge-verified 2026-06-30
+### #65 OPORD Execution = 4 doctrinal components — ✅ bridge-verified 2026-06-30
 - RESEARCH (not blind): verified the doctrine against US Army FM 6-0 / ADP 5-0 OPORD para-3 + the British
   Concept-of-Operations model. Execution paragraph = Commander's INTENT (purpose + key tasks + end state),
   SCHEME OF MANOEUVRE (concept of operations — how the force fights start→finish), MAIN EFFORT (the designated
@@ -7353,7 +7353,7 @@ transfer sector / mark task complete. Validators decide executability; bridge/X4
   decision_type, actor, name, brief, …)` = the free-form Bannerlord path: Player2 returns {response, actions[]};
   bridge parses via validate_actions (loose-JSON tolerant — strips ```fences / extracts outermost {…}), whitelists,
   and AUDITS the verdict to decision_records (final_status 'proposed' on success, 'deferred' on LLM fail) —
-  EXECUTES NOTHING; only `allowed` may reach the MD dispatcher. Defer-on-failure (no actions) honours Ken's
+  EXECUTES NOTHING; only `allowed` may reach the MD dispatcher. Defer-on-failure (no actions) honours the
   no-math-fallback policy. Stub-Player2 oracle GET /api/ops/actions_proposal_selftest → **8/8** (source player2,
   reply parsed, counts split 1/1/1, allowed=dialogue only, gated=relation, audited proposed, record status
   proposed, deferred-on-error). actions_selftest now **15/15** (added fenced-JSON). Regression green
@@ -7394,14 +7394,14 @@ messaging). Principle: Perception=deterministic, DECISION=Player2, Validation+Ex
 OPTIONS stays deterministic (bounded legal menu) so Player2 chooses but can't invent illegal moves. Universal Decision
 Adapter (build once, use everywhere) + "no hardcoded decision" invariant + hard boundary (Player2 decides intent, never
 mutates relation/credit/ship/sector/task). Slow ~10min decision cadence. Migration: adapter → D2 → D1 → D5 → D3/D4 →
-D6/D7 → D8 default-on → NF3 validator-gated execution. Awaiting Ken on 4 open decisions (cadence, fallback policy, D7
+D6/D7 → D8 default-on → NF3 validator-gated execution. 4 open decisions (cadence, fallback policy, D7
 scope, personality source).
 
 ### #52 Decision Adapter — ◐ built, restart-pending validation
 - router.decide(save_id, decision_type, actor_faction, actor_name, brief, options, system_prompt?, request_id?) =
   the UNIVERSAL decision path (spec §3). Bounded legal-option menu → Player2 picks one in character →
   {choice, reason, source}. On LLM down/timeout/unparsed/junk → DEFER (choice=None, source='deferred') — NO math
-  fallback (Ken's policy). Empty options → 'skipped'.
+  fallback (policy). Empty options → 'skipped'.
 - _decide_offer_llm (D2) REFACTORED to route through decide(). resolve_offers_llm now LEAVES deferred offers pending
   (retry next tick), records only genuine player2 decisions; returns {decided, deferred}.
 - decision_adapter_selftest (route /api/ops/decision_adapter_selftest): deterministic, stub-Player2 (no live LLM) —
@@ -7419,7 +7419,7 @@ scope, personality source).
 - BUGFIX: apply_offer_decision + evaluate_open_offers wrote a non-existent `updated_at` column on agreements (same
   root cause as the earlier offers_evaluate 500). Removed it. Also hardened resolve_offers_llm with per-offer
   try/except + errors[] (one bad offer can't 500 the batch) — which is how the bug surfaced.
-- ONLINE-ONLY (Ken): the mod requires Player2; NO offline/deterministic decision fallback. decide() DEFERS (waits +
+- ONLINE-ONLY: the mod requires Player2; NO offline/deterministic decision fallback. decide() DEFERS (waits +
   retries) on LLM unavailability — never math-decides. Advisory score is LLM brief-context only. The math DECIDER
   (evaluate_open_offers) is dead/un-wired — to be retired.
 
@@ -7472,7 +7472,7 @@ CONCLUSION: "refactor everything" for the DECISION layer is COMPLETE — every j
 defer-on-fail, audit-logged. Remaining work is NOT decision-conversion: D9/#57 (chat {response,actions[]} + whitelist),
 #50 cadence (run drivers hands-free), #53 doctrine, #61 D4b (the residual).
 
-### NPC>NPC INTERACTION SCENES (Ken 2026-06-30) — spec §17; the top-level synthesis
+### NPC>NPC INTERACTION SCENES (2026-06-30) — spec §17; the top-level synthesis
 NPC>NPC = player>NPC with the player's message replaced by a WORLD trigger (event/need/rumor/offer/threat). A scene is
 one decide() call in {response, actions[]} mode between two faction-rep actors, fed social_edge_brief + relationship +
 doctrine, validated by the §16 grounded whitelist, executed, written back to social edges + faction relations, and
@@ -7874,7 +7874,7 @@ Blunt risk: "only bridge and player2" is achievable for Python/provider logic, b
 
 **Inputs**
 
-- Desktop blueprint docs listed above.
+- Blueprint docs listed above.
 - Existing old AI Influence files only as reference, not as architecture authority.
 
 **First MVP**

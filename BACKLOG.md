@@ -1,7 +1,7 @@
 # BACKLOG — X4 Neural Link + AI Influence (OPEN work only)
 
 > Workflow v2: sessions START here. States: `spec'd` · `in-progress` · `blocked(<on>)` · `watch`.
-> Closing an item = delete it here + write the dated, validation-cited entry in ROADMAP.md (Ken commits via
+> Closing an item = delete it here + write the dated, validation-cited entry in ROADMAP.md (commits are made via
 > Antigravity — agents never run git).
 > History NEVER lives in this file. Verified history: ROADMAP.md. Decisions: %NOTES%\wiki\x4-neural-link\decisions.md.
 > ⚠ AGENTS: never read-modify-write this (or any) file through the SANDBOX MOUNT — stale reads truncate content
@@ -25,12 +25,12 @@ Forge/selftest + live bridge + in-game (ADR-G3).
 
 TIER 1 — FINISH THE CONVERSATIONAL CORE (highest leverage; mostly extend):
 - SYS-1 ✅ 2026-07-05 → ROADMAP #185 (salient_event_for_npc + "ON YOUR MIND" nudge in build_situation_briefing;
-  live 6/6). ◐ experience gate: Ken sees an NPC raise a live event unprompted in-game.
+  live 6/6). ◐ experience gate: an NPC raises a live event unprompted in-game.
 - SYS-2 ✅ 2026-07-05 → ROADMAP #187 (_maybe_event_hail reuses player_comms + salient_event_for_npc; live 5/5).
-  ◐ experience gate: Ken sees an unsolicited faction hail on the comms panel in-game.
+  ◐ experience gate: an unsolicited faction hail appears on the comms panel in-game.
 - SYS-3 `spec'd` Trading-through-dialogue (01): NPC offers/barters wares + station modules in chat, priced by
   relationship/persona. NEW — ground vs vanilla trade offer. Validate: a chat deal moves credits/ware in-game.
-- (M2 in-game VOICING confirm = Ken's eyeball; tracked in the M-chain task.)
+- (M2 in-game VOICING confirm = visual check; tracked in the M-chain task.)
 
 TIER 2 — LIGHT UP EVENTS (force-multiplies dialogue + diplomacy):
 - SYS-4 `spec'd` AI EVENT GENERATOR (02): DETERMINISTIC (prose≠state) — `generate_world_events(save)` follows the
@@ -75,7 +75,7 @@ TIER 6 — ORTHOGONAL NEW SUBSYSTEMS (LAST; large, in-game-heavy, share no core 
 - SYS-12 `spec'd` Station Combat (07) — DEFER until the conversational core is polished + demoable.
 - SYS-13 `spec'd` Contagion (04) — DEFER to last; a self-contained survival subsystem, nearly a separate mod.
 
-## ⚠ READ FIRST — quickload does NOT reload ui/*.lua. THE FAST PATH (Ken): in-game chat commands
+## ⚠ READ FIRST — quickload does NOT reload ui/*.lua. THE FAST PATH: in-game chat commands
 ## **/reloadui** (reloads Lua) and **/refreshmd** (reloads MD) — no restart, no F5/F9 needed. Confirm the
 ## resident Lua via the "LUAV=3" marker in the poll log before trusting offer/accept behavior.
 
@@ -87,7 +87,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
 -1. READ ROADMAP #84–#94 (the whole contract lifecycle shipped + in-game-proven this run: accept/claim,
     abort+rep, FRAGO push, patrol RML, escort binding, guidance fix, urgency window). Debuglog is directly
     grepable via the connected save folder. Direct evidence beats the log-tail window.
-0a. IN-GAME GATES with Ken (= G6 core): patrol contract flown to COMPLETION → yellow RML objectives →
+0a. IN-GAME GATES (= G6 core): patrol contract flown to COMPLETION → yellow RML objectives →
     reward_player credits + rep + "Contract fulfilled" + bridge /v1/job/complete (budget_spent). Escort
     contract: guidance to the REAL freighter → 15km proximity → convoy runs to AO → paid (or ship dies →
     hostile_event on dashboard). FRAGO on a claimed contract: description update + notification.
@@ -96,14 +96,14 @@ the failing check name / first trace line, not just "unreachable") logged below 
     hostiles group), recon → Scan (TargetStation mode).
 0b. ~~ACCEPT LISTENER~~ ✅ 2026-07-01 → ROADMAP #84 (kuertee actor-signal shape; ACCEPTED line + mission in
     manager + bridge claimed — G3 CLOSED after 6 attempts).
-0c. ~~ABORT slice~~ ✅ IN-GAME 2026-07-02 → ROADMAP #88 addendum (Ken's live abort: ABORTED line + mission
+0c. ~~ABORT slice~~ ✅ IN-GAME 2026-07-02 → ROADMAP #88 addendum (live abort: ABORTED line + mission
     cleared + trust −2 / rep −0.02 both layers + job re-listed).
-0f. `in-progress` G4 IN-GAME GATE, live with Ken: accept/activate/abort/penalty/escalation-raise ALL PROVEN
-    (#88 addendum). OPEN: no yellow objective line on our mission entry — awaiting Ken's mission-popup
-    screenshot to discriminate empty-objectives vs undock-first (rml_patrol.xml:301, he was docked) vs working.
+0f. `in-progress` G4 IN-GAME GATE, live: accept/activate/abort/penalty/escalation-raise ALL PROVEN
+    (#88 addendum). OPEN: no yellow objective line on our mission entry — needs a mission-popup
+    screenshot to discriminate empty-objectives vs undock-first (rml_patrol.xml:301, player was docked) vs working.
     Then: fly the patrol → complete → PAID = G6 core.
 0d. ~~STRIP [AI TEST] force-war slice~~ ✅ 2026-07-02 → ROADMAP #85 (also found: it re-forced war on EVERY load
-    via md.Setup.Start). OPEN residue: live save still carries the forced -1.0 alliance→player relation — ask Ken
+    via md.Setup.Start). OPEN residue: live save still carries the forced -1.0 alliance→player relation — open question
     whether to restore to 0.
 0e. ~~ABORT costs reputation~~ ◐ 2026-07-02 → ROADMAP #85 (MD -0.02 + logbook; bridge trust -2 player-only,
     unit-tested). In-game verify rides the 0c abort pass (/refreshmd + /reloadui → accept → abort).
@@ -130,13 +130,13 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - N2 ◐ BRIDGE-VERIFIED 2026-07-02 → ROADMAP #131 (contractor_claims_selftest 11/11; rides the proven OPORD
     actuation pipeline, zero new game-side code). IN-GAME PENDING: one manual /api/ops/contractor_claims on
     the live save → SEE a claimant-faction ship leased+ordered (debuglog + dashboard lease + ship moves) →
-    Ken sets `contractor_claims_enabled: true` in config → flip ✅.
+    Set `contractor_claims_enabled: true` in config → flip ✅.
   - ~~N3 COMPLETION→PAYMENT~~ ✅ 2026-07-02 → ROADMAP #133 (contractor_claims_selftest 15/15; the N chain is
     bridge-complete: claim → execute → settle, awaiting the in-game dispatch gate).
   - ~~N4 BOARD VISIBILITY~~ ◐ 2026-07-02 → ROADMAP #138 (contractor 17/17 + narrator 11/11; in-game article
-    sighting rides Ken's #131 dispatch check — the SAME trigger flips both).
+    sighting rides the #131 dispatch check — the SAME trigger flips both).
   - N4b ◐ 2026-07-02 → ROADMAP #145 (dashboard Contractor Operations panel + contractor_underway hull-named
-    narrator event ✅, 21/21 + browser-confirmed). REMAINING (Ken-experience half): IN-GAME logbook +
+    narrator event ✅, 21/21 + browser-confirmed). REMAINING (experience half): IN-GAME logbook +
     notification on contractor dispatch naming ship + sector — MD authoring (Withdraw/Offer file or
     aic_main), rides the next MD unit + /refreshmd.
   - N2 REAL EXECUTION (MD/aiscript): a claimed-by-NPC job tasks a REAL ship of the claimant faction —
@@ -144,24 +144,24 @@ the failing check name / first trace line, not just "unreachable") logged below 
     gates as the player path (RML equivalents via aiscript orders). The ship visibly flies the mission.
   - N3 COMPLETION SENSING: same observed-evidence bar as the player path (kill events / arrival / window
     survival → hostile_events/logbook) → complete_job(claimant=faction) → reward moves ISSUER treasury →
-    CLAIMANT treasury (the economy loop Ken's force-economics doctrine needs). Failure/ship-loss → job reopens
+    CLAIMANT treasury (the economy loop the force-economics doctrine needs). Failure/ship-loss → job reopens
     + hostile_event.
   - N4 PLAYER-VISIBLE: board shows "claimed by <faction>" (offer withdrawn, logbook/news line); the player can
     watch the contractor work. IN-GAME GATE applies to every slice.
   Dependencies: rides W's galaxy topology for reachability; N1 is buildable now (bridge-only).
-- **R — MISSION CAPABILITY REQUIREMENTS (THE SUBSTANTIATION SET — Ken 2026-07-02): wiki
+- **R — MISSION CAPABILITY REQUIREMENTS (THE SUBSTANTIATION SET — 2026-07-02): wiki
   [[opord-mission-requirements]] is the authoritative scoreboard.** R1-R11 Tier-1 missions must each be flyable
   AND payable in-game (the #97 standard) for the OPORD gameplay to count as delivered. R1 escort ✅ paid ·
   R3 patrol ◐ · R2/R4-R11 spec'd. A4 (verb engine) is the shared substrate; each R-row is then a thin slice.
   Flip rows only with cited in-game evidence.
-- **A — ASSESSMENT LINKAGE (parent; Ken doctrine 2026-07-02: connect outcomes to causes)**
+- **A — ASSESSMENT LINKAGE (parent; doctrine 2026-07-02: connect outcomes to causes)**
   Every mission must trace to the ASSESSED event that spooled it; the NATO sequence's assessment phase is the
   source of record, not accept-time improvisation.
   - ~~A1~~ ✅ 2026-07-02 → ROADMAP #99 (floor OP_MIN_EVENTS=2/OP_MIN_MAGNITUDE=6 + assessment record with
     threatened_assets in op evidence; recognize_selftest 12/12 live). A2 now has its binding pool.
   - A2 `◐ GENERALIZED 2026-07-02` → ROADMAP #101 + #113 (verb-aware bind: escort→surviving ship,
     defend→damaged station; every gate reads the assessment first; destroy sector-scoped = honest limit).
-    IN-GAME proof pending: "CAUSE-LINKED bind" debuglog lines on the next combat-op escort/defend contracts. (Ken doctrine 2026-07-02: assign the escort target a destination): at op formation record
+    IN-GAME proof pending: "CAUSE-LINKED bind" debuglog lines on the next combat-op escort/defend contracts. (2026-07-02: the escort target gets a destination): at op formation record
     "assets under threat" (victim ships/routes from the triggering hostile events) into op evidence; accept-time
     binding draws from that list (alive → bind), fallback = victim-faction freighter transiting the AO/route;
     NO cause-linked candidate → do NOT post an escort (rule: bindable CAUSE-LINKED object). THE GOAL IS PART OF
@@ -180,7 +180,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     ~~seek_ceasefire~~ ✅ 2026-07-02 → ROADMAP #124 (broke+war-eligible → political option; route_decision
     12/12; in-game observation of a live broke faction choosing politics = ◐ rides the decision cadence).
     ~~threat-scaled treasury fraction~~ ✅ 2026-07-02 → ROADMAP #126 (pricing 11/11).
-    REMAINDER: in-game observation of a real accept_risk convoy loss feeding back (cadence-gated ◐). ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (Ken doctrine 2026-07-02: use diplomacy to defer war during preparations): BEFORE commissioning a contract, Player2's decision must weigh the
+    REMAINDER: in-game observation of a real accept_risk convoy loss feeding back (cadence-gated ◐). ORIGINAL SPEC — FORCE-ECONOMICS GATE — make-vs-buy-vs-TALK (doctrine 2026-07-02: use diplomacy to defer war during preparations): BEFORE commissioning a contract, Player2's decision must weigh the
     LEGAL OPTIONS with real costs attached: (a) TASK OWN FLEET — fleet_strength shows availability (antigone:
     283 fight ships); cost = opportunity/attrition risk, not treasury; (b) HIRE CONTRACTOR — treasury cost,
     capped as % of available (a 2.1M faction posting 232k patrols = 11% of liquidity on ONE contract is
@@ -199,14 +199,14 @@ the failing check name / first trace line, not just "unreachable") logged below 
     task_verb/legal_verbs on every op-minted job; verb_engine_selftest 7/7). SLICE 2: Player2 in-set choice at
     routing · verb-conjugated SMESC templates · MD gates by task_verb · economy types through the EXISTING
     route_task chooser (reconcile: make-vs-buy-vs-talk already exists for combat — extend, don't rebuild).
-    ORIGINAL SPEC — MISSION TASK VERBS = the contract type system (Ken doc 2026-07-02; wiki [[mission-task-verbs]],
+    ORIGINAL SPEC — MISSION TASK VERBS = the contract type system (design doc 2026-07-02; wiki [[mission-task-verbs]],
     raw source in StarForge raw/): verb DERIVED from assessed cause + target ACTIVITY; each verb has binding
     PRECONDITIONS (escort requires an entity ON THE MOVE with a destination — #97's patrol squadron made escort
     ILLEGAL; correct verb was Follow and Support), an RML mapping, and doctrinal SUCCESS criteria; Player2 picks
     from the LEGAL verb set (ADR-001). Mission statement, objective, binding, gameplay, and completion evidence
     must all conjugate the SAME verb. Implement one verb slice at a time — Follow and Support first (#97 proved
     the demand); verb table lives as bridge data.
-- **W — WAR INDUSTRY pipeline** (parent; Ken directive 2026-07-01; spec: wiki [[war-industry-pipeline-spec]]) —
+- **W — WAR INDUSTRY pipeline** (parent; decided 2026-07-01; spec: wiki [[war-industry-pipeline-spec]]) —
   losses → Player2 build decision → build_orders at REAL shipyards → ware bills → market supply jobs → observed
   deliveries → real hulls → fleet_strength → OPORD force. Order: W2 RESEARCH (build-placement recipe, BLOCKS all)
   → W1 ledger → W3 market wiring → W4 completion → W5 dashboard panel.
@@ -215,7 +215,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - ~~W1~~ ✅ 2026-07-02 → ROADMAP #140 (build_orders_selftest 6/6; DARK until W2 placement — manual
     /api/ops/build_decisions only).
   - ~~W2 IMPLEMENTATION~~ ◐ 2026-07-02 → ROADMAP #148 (build 10/10, Forge structural 0; IN-GAME PENDING:
-    jobs.xml loads at GAME LAUNCH — Ken's next full X4 restart arms it; then a manual
+    jobs.xml loads at GAME LAUNCH — the next full X4 restart arms it; then a manual
     /api/ops/build_decisions on the live save should produce the `AIC W2 build_place ... found=N` debuglog
     line = execution gate).
   - ~~W3~~ ✅ 2026-07-02 → ROADMAP #151 (build 12/12; supply demand from real yard needs, dual-surface).
@@ -232,7 +232,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
 - **I — INTRIGUE: rumors, espionage, false flags (Design 2026-07-05: retain relevant intelligence even when false). CONSTITUTIONAL KEY: prose ≠ truth, but BELIEF IS STATE — a lie creates a CLAIM record
   consumed by existing machinery (emotions, assessments, deciders); validators/relations never touched
   directly. Lying works, lying costs, exposure brands you.**
-  - **I0 `spec'd` THE SEED/ASK DISTINCTION (Ken 2026-07-05 + #163's empirical proof — THE key design):**
+  - **I0 `spec'd` THE SEED/ASK DISTINCTION (2026-07-05 + #163's empirical proof — THE key design):**
     ASK = demands a decision now → routes to persuade/decide → proof demanded (#163: Split refused
     fabricated intel). SEED = a rumor TOLD, nothing asked → claim recorded, credibility-scored,
     absorbed into memory + bounded emotion deltas + world_event(kind=rumor) — NO decision, NO proof
@@ -240,7 +240,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     phases) then produces the war ON ITS OWN. Bannerlord parity achieved the honest way: their rumors
     skip verification entirely; ours adds credibility + exposure so lying is a GAME, not a cheat.
     Chat intent split: accusation-with-ask → persuade lane; report/story-without-ask → rumor lane.
-  - I0b `spec'd` VERIFIABILITY + OUTRAGE CLASSES (from Ken's "comms-blocked region" example):
+  - I0b `spec'd` VERIFIABILITY + OUTRAGE CLASSES (example: a comms-blocked region):
     every claim carries verifiability — UNVERIFIABLE (dead zones, no witnesses): believed weaker,
     decays slower, near exposure-proof · VERIFIABLE: hits harder, checked fast vs the truth ledger,
     high exposure stakes. Outrage classes (atrocity > sabotage > fleet movement > trade slight):
@@ -262,7 +262,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     attacker=UNKNOWN in hostile_events; rumors SUPPLY attribution for unattributed incidents (the
     false-flag loop: manufacture incident → name your enemy → recognition pipeline reacts). NPC
     factions may later use the same lane (P-chain espionage).
-  - **CANONICAL ACCEPTANCE SCENARIO (Ken 2026-07-05): player says report a potential Argon fleet attack** → claim recorded (accused=argon, type=fleet_threat) → credibility
+  - **CANONICAL ACCEPTANCE SCENARIO (2026-07-05): player says report a potential Argon fleet attack** → claim recorded (accused=argon, type=fleet_threat) → credibility
     vs TRUTH ledger (real fleet census deltas + Argon presence near listener's sectors + standing +
     player trust/lie history; nothing nearby = disbelieved IN CHARACTER off the console) → believed:
     fear/resentment up (bounded) + LOW-CONFIDENCE threat evidence into assessments → defensive
@@ -317,7 +317,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - **CFG-4 `spec'd` PRESETS.** The blueprint §19 performance profiles (Potato/Normal/High/Experimental)
     become named bundles over the CFG-2 keys — one click sets the whole tick profile. Bridges to S-chain
     (ship-it packaging). Per-session joule budget preset per profile.
-- **WE — WORLD-EVENT ENRICHMENT (spec'd 2026-07-05 from Ken's World Event Update doc — a CONFIRMED live
+- **WE — WORLD-EVENT ENRICHMENT (spec'd 2026-07-05 from the World Event Update doc — a CONFIRMED live
   defect: world_events stores flattened prose w/ empty metadata; dashboard shows raw 110-char rows, not
   narrator articles). Extends unified-spec §9; R2 discipline (extend, never parallel). NEXT BUILDABLE
   after the C-deferral — this is bridge work, no UI dependency:**
@@ -335,9 +335,9 @@ the failing check name / first trace line, not just "unreachable") logged below 
     hooks through the standard transaction doors. New content, no new architecture.
 - **B — BLUEPRINT COMPLETION (the final 25% — spec'd 2026-07-02 from the §27 gap audit, ROADMAP #154).**
   Source docs: X4_AI_Influence_Blueprint2.md §27 Definition of Done + the feasibility report. Audit verdict:
-  strategic half ~90% built+proven; person-first social half ~35%. Four chains, in value order (Ken's
+  strategic half ~90% built+proven; person-first social half ~35%. Four chains, in value order (the key
   benchmark first). Each chain follows the workflow; EXPERIENCE gates per ADR-G3.
-  - **D — WAR-BY-CONVERSATION (persuasion → validated relation/war shift).** Ken's own bar: avoid immediate escalation from one conversation (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
+  - **D — WAR-BY-CONVERSATION (persuasion → validated relation/war shift).** Bar: avoid immediate escalation from one conversation (Bannerlord proxy DB proof). RECONCILE: EXTENDS existing infra, near-zero new
     models — the chat pipeline (npc_complete), the negotiation door (submit_negotiation_intent + agreements),
     the ported dynamicwardiplomacy relation model, relations_sync, and the action whitelist. Never free-form.
     - ~~D1~~ ✅ bridge 2026-07-04 → ROADMAP #155 (persuasion_selftest 17/17 after C1 tones #156; refusals
@@ -352,15 +352,15 @@ the failing check name / first trace line, not just "unreachable") logged below 
       willing → decide() agree/refuse/demand_proof; agree → validated banded move through the PROVEN
       actuation path; demand_proof → counter-creates a JOB (the "bring ships or bring proof" moment —
       §7.6 proof-task pattern). (d) D2 envelope in the same unit: per-(faction,target) cooldown + daily
-      persuasion budget + the ±5/±25 bands already enforced. Selftest per branch; then KEN FLIPS
+      persuasion budget + the ±5/±25 bands already enforced. Selftest per branch; then the flag is flipped
       `persuasion_enabled` and talks the Alliance toward war IN THE WHEEL — the experience gate that
       flips D ✅ and makes the Bannerlord benchmark real.
     - D2 `spec'd` HOSTILITY ENVELOPE: bounded relation delta with per-faction caps, cooldowns, daily budget,
       kill switch; DARK behind `persuasion_enabled` (default false). Scene-scale hostility first (a booster,
       not instant total war); full war declaration only at the envelope's proven edge.
-    - D3 `spec'd` IN-GAME GATE (EXPERIENCE): Ken talks the Alliance rep toward war → relation visibly moves →
-      logbook + notification + narrator article. Flips ✅ only on Ken's screen.
-  - **C — CINEMATIC CONVERSATIONS (Mass Effect conversion — Ken 2026-07-04, FULL PUSH; source doc
+    - D3 `spec'd` IN-GAME GATE (EXPERIENCE): the player talks the Alliance rep toward war → relation visibly moves →
+      logbook + notification + narrator article. Flips ✅ only when seen on screen.
+  - **C — CINEMATIC CONVERSATIONS (Mass Effect conversion — 2026-07-04; source doc
     MassEffectConversationX4Conversion.md).** ME's grammar (tone wheel → gated branches → consequences →
     memory) + ME's cinema (staging, camera, voice). RECONCILE dividends: `suggest()` is ALREADY the ME wheel
     (named so in code, RAG-grounded openers); relationships carry FOUR axes (trust/fear/resentment/debt) vs
@@ -369,7 +369,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
     wished for (its Lua-only assumption doesn't bind us — keep X4 thin per blueprint §6.1). Slices in order:
     - ~~C1~~ ✅ bridge 2026-07-04 → ROADMAP #156 (17/17 first pass; tone→axis + backfire priced on ledger;
       bribe CREDIT TRANSFER deliberately deferred to C2/C3 — needs UI confirmation per blueprint §10.5).
-    - C1b `spec'd` D20 CHECK LAYER — **HYBRID (Ken confirmed 2026-07-04): dice ONLY on persuade-class
+    - C1b `spec'd` D20 CHECK LAYER — **HYBRID (2026-07-04): dice ONLY on persuade-class
       stakes wedges; ordinary conversational wedges (the LLM-suggested contextual replies) NEVER roll.**
       (behind `dice_checks_enabled` for cockpit A/B): DC = (1 − willingness) × 20; modifiers FROM THE LEDGER with provenance (trust=charm mod,
       fear=intimidate mod, debt=bribe leverage, resentment=flat penalty). CONSTITUTION GUARDS: below a
@@ -378,24 +378,24 @@ the failing check name / first trace line, not just "unreachable") logged below 
       never rerolls (DE pattern — retry means CHANGE THE SITUATION). Outcome tiers: crit = full step +
       trust bonus · success = step · fail = refusal · crit-fail = backfire. Wheel wedges show live odds
       (BG3 legibility). Dice decide degree, model performs, engine validates (ADR-001 intact).
-    - **C2 `spec'd` FULL-WHEEL CONVERSATION LOOP — THE CENTERPIECE (Ken re-scope 2026-07-04, screenshots on
+    - **C2 `spec'd` FULL-WHEEL CONVERSATION LOOP — THE CENTERPIECE (re-scoped 2026-07-04, screenshots on
       record: our current comm-link is a SQUARE BOX with stacked rectangular buttons; the target is ME's
-      RADIAL — and Ken notes NATIVE X4 already ships a radial wheel).** HARD REQUIREMENT: the presentation
+      RADIAL — and NATIVE X4 already ships a radial wheel).** HARD REQUIREMENT: the presentation
       is a RADIAL WHEEL — options arrayed around a hub, NPC line above or at center, no square conversation
       window, no button stack. Every turn: NPC line → 3-6 tone-tagged wedges (suggest() per-turn, grounded
       in running conversation + willingness) → pick a wedge → NPC responds → NEW wheel. Free-text demoted to
       one wedge ("say something else…"); persuasion wedges route through persuade(tone) with C1b odds shown.
       - ~~C2a~~ ✅ 2026-07-05 → ROADMAP #158 (no native radial exists — drew our own; positioned-tables
         recipe with file:line cites; ONE-FRAME-PER-LAYER engine lesson banked).
-      - C2 v1-v3 ◐ EXECUTION-PROVEN 2026-07-05 → ROADMAP #158 + #159 (v3 = Ken's final shape: native
+      - C2 v1-v3 ◐ EXECUTION-PROVEN 2026-07-05 → ROADMAP #158 + #159 (v3 = final shape: native
         wheel resident across turns, invisible output-only overlay, ME palette, *asterisk* stage
-        direction, input-in-slot on option 4). REMAINING: Ken's EXPERIENCE verdict · C2-POLISH unit:
+        direction, input-in-slot on option 4). REMAINING: the EXPERIENCE check · C2-POLISH unit:
         `open_conversation_menu` signature research → wheel re-render on reply (kills label lag + late
         type-slot restore) · empty-SEND feedback · END placement · then C1b odds on stakes wedges.
         **DEFERRED (Design 2026-07-05: defer interface changes) — the whole C2-POLISH unit +
         remaining C-chain UI parks here until called; non-UI lanes (C1b engine half, N/E/P/S, unified
         spec phases) take priority.**
-      EXPERIENCE gate: Ken holds an entire conversation wheel-only, radial on screen.
+      EXPERIENCE gate: an entire conversation held wheel-only, radial on screen.
     - C3 `spec'd` DIALOGUE TREE STATE (serves C2): multi-turn conversation state in the BRIDGE (node/branch
       per conversation_id; flags → whitelisted effects only). Interrupt prompts as timed ui events (ME2).
     - C4-C6 `deferred polish` (de-prioritized by the same re-scope — wheel first, cinema later): C4 staging
@@ -410,7 +410,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
       per leader); tier gates LLM usage through the EXISTING governor classes (Tier 0 = canned, zero calls).
     - T3 `spec'd` DEATH & SUCCESSION: kill-event ingest (already live for hostile_events) on a bound hull →
       leader dies, successor generated with degraded morale memory, importance-5 world_event + narrator
-      obituary ("Admiral lost aboard <hull>"). Capital losses get narrative weight. EXPERIENCE gate: Ken
+      obituary ("Admiral lost aboard <hull>"). Capital losses get narrative weight. EXPERIENCE gate: the player
       reads the obituary in the news.
     - T4 `spec'd` TIER-0 CANNED LAYER: faction-flavored template responses for generic contacts — believability
       at zero joules.
@@ -432,7 +432,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
   player-claimed jobs → drain `contract_frago` → Lua ui event → MD updates the accepted mission cue
   (set_objective/update_mission: new objective line + reward bump) + comm-link ping "FRAGO from <faction> High
   Command" + report row. The "element under command" moment — situation changes reach the player MID-MISSION.
-- **#75 G — mission offers over market_jobs** (parent; Ken decision 2026-07-01, spec in ROADMAP #75)
+- **#75 G — mission offers over market_jobs** (parent; decided 2026-07-01, spec in ROADMAP #75)
   - ~~G1~~ ✅ 2026-07-01 → ROADMAP #75-G1 (offers/claim routes live, selftest 4/4→7/7)
   - ~~G2~~ ✅ 2026-07-01 → ROADMAP #75-G2 + wiki [[mission-offer-recipe]] (custom create_offer path; the
     cross-script cue-ref idea was falsified)
@@ -449,7 +449,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
   - G5 `◐` — DONE 2026-07-02: escalation repricing (ROADMAP #90, withdraw+re-offer, unit-proven) · NPC-claim
     withdrawal (covered by the gone→withdraw path, #90) · abort/release lifecycle (#84/#85/#89) ·
     **GHOST-OFFER residue root-caused + Orphan_check self-validation cue (ROADMAP #127, ◐ — Forge-clean,
-    in-game convergence pending Ken's /refreshmd + quicksave→quickload; kills the /refreshmd-wipes-registry ×
+    in-game convergence pending a /refreshmd + quicksave→quickload; kills the /refreshmd-wipes-registry ×
     /reloadui-wipes-tracker duplicate generations)**. REMAINING: verify board==poll-set in-game (flips #127 ✅),
     expiry-vs-job-row policy, desc money formatting (cosmetic), residue purge of non-job rows (LGV-705 orphan
     lease · stance_probe_* saves · freq_b8eee7a420 — needs a safe admin route; never raw-write the live DB)
@@ -464,7 +464,7 @@ the failing check name / first trace line, not just "unreachable") logged below 
 - ~~D~~ ✅ 2026-07-02 → ROADMAP #103 (all temp diags + navtest + test_frago stripped; lifecycle evidence
   lines + LUAV marker deliberately kept)
 - CI-gate hardening `spec'd` — consider full-suite nightly vs fast-subset per reload (watch reload latency);
-  gate activates when Ken restarts the watcher window
+  gate activates when the watcher window is restarted
 
 ## L — LLM spend (post-incident follow-ups; governor SHIPPED ✅ 2026-07-02 → ROADMAP #129, selftest 8/8)
 - ~~class-aware gate (chat priority · color allowance · test lock)~~ ✅ 2026-07-02 → ROADMAP #130
